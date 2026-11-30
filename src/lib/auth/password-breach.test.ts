@@ -68,7 +68,7 @@ describe('password-breach', () => {
         status: 429,
       });
 
-      const result = await checkPasswordBreach('testpassword');
+      const result = await checkPasswordBreach((process.env.TEST_USER_PRIMARY_PASSWORD ?? ''));
       expect(result.breached).toBe(false);
       expect(result.error).toBe('Rate limited');
     });
@@ -79,7 +79,7 @@ describe('password-breach', () => {
         status: 500,
       });
 
-      const result = await checkPasswordBreach('testpassword');
+      const result = await checkPasswordBreach((process.env.TEST_USER_PRIMARY_PASSWORD ?? ''));
       expect(result.breached).toBe(false);
       expect(result.error).toContain('HIBP API error');
     });
@@ -87,7 +87,7 @@ describe('password-breach', () => {
     it('should handle network errors gracefully', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
 
-      const result = await checkPasswordBreach('testpassword');
+      const result = await checkPasswordBreach((process.env.TEST_USER_PRIMARY_PASSWORD ?? ''));
       expect(result.breached).toBe(false);
       expect(result.error).toBe('Network error');
     });

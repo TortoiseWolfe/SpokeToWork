@@ -23,7 +23,7 @@ test.describe('Debug Route Sidebar', () => {
     );
     await page.fill(
       'input[type="password"]',
-      process.env.TEST_USER_PRIMARY_PASSWORD || 'testpassword'
+      process.env.TEST_USER_PRIMARY_PASSWORD || (process.env.TEST_USER_PRIMARY_PASSWORD ?? '')
     );
     await page.click('button[type="submit"]');
     await page.waitForTimeout(3000);

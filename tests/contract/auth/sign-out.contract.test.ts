@@ -14,7 +14,7 @@ const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 describe('Supabase Auth Sign-Out Contract', () => {
   let supabase: SupabaseClient;
   const testEmail = `signout-test-${Date.now()}@example.com`;
-  const testPassword = 'ValidPass123!';
+  const testPassword = (process.env.TEST_USER_PRIMARY_PASSWORD ?? '');
 
   beforeEach(async () => {
     supabase = createClient(url, anonKey, { auth: { persistSession: false } });

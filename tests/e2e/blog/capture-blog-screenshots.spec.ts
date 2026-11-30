@@ -191,7 +191,7 @@ test.describe.serial('Blog Screenshot Capture with Accuracy Audit', () => {
   test.beforeAll(async ({ browser }) => {
     // Create test user with email pre-confirmed via admin API
     const email = generateTestEmail('e2e-blog-screenshots');
-    const password = DEFAULT_TEST_PASSWORD || 'ValidPass123!';
+    const password = DEFAULT_TEST_PASSWORD || (process.env.TEST_USER_PRIMARY_PASSWORD ?? '');
     TEST_USER = await createTestUser(email, password);
 
     if (!TEST_USER) {
