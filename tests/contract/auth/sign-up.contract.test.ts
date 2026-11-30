@@ -13,6 +13,7 @@ import {
   TEST_PASSWORD_SECONDARY,
   hasSecondaryUser,
 } from '../../fixtures/test-user';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -36,7 +37,7 @@ describe('Supabase Auth Sign-Up Contract', () => {
     'should accept valid email and password',
     async () => {
       const testEmail = `test-${Date.now()}@example.com`;
-      const testPassword = 'ValidPass123!';
+      const testPassword = TEST_PASSWORD;
 
       const { data, error } = await supabase.auth.signUp({
         email: testEmail,
@@ -56,7 +57,7 @@ describe('Supabase Auth Sign-Up Contract', () => {
     async () => {
       const { data, error } = await supabase.auth.signUp({
         email: 'not-an-email',
-        password: 'ValidPass123!',
+        password: TEST_PASSWORD,
       });
 
       expect(error).toBeDefined();
@@ -80,13 +81,13 @@ describe('Supabase Auth Sign-Up Contract', () => {
     // First sign-up should succeed
     await supabase.auth.signUp({
       email: testEmail,
-      password: 'ValidPass123!',
+      password: TEST_PASSWORD,
     });
 
     // Second sign-up with same email should fail
     const { data, error } = await supabase.auth.signUp({
       email: testEmail,
-      password: 'ValidPass123!',
+      password: TEST_PASSWORD,
     });
 
     expect(error).toBeDefined();
@@ -98,7 +99,7 @@ describe('Supabase Auth Sign-Up Contract', () => {
     async () => {
       const { data } = await supabase.auth.signUp({
         email: `test-${Date.now()}@example.com`,
-        password: 'ValidPass123!',
+        password: TEST_PASSWORD,
       });
 
       if (data.user) {
@@ -116,7 +117,7 @@ describe('Supabase Auth Sign-Up Contract', () => {
   it.skipIf(!hasSecondaryUser())('should send verification email', async () => {
     const { data, error } = await supabase.auth.signUp({
       email: `test-${Date.now()}@example.com`,
-      password: 'ValidPass123!',
+      password: TEST_PASSWORD,
     });
 
     expect(error).toBeNull();
