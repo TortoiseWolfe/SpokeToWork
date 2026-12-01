@@ -1,5 +1,5 @@
 -- Seed Test User B (Tertiary) for E2E Messaging Tests (Feature 024)
--- Creates: test-user-b@example.com / TestPassword456!
+-- Creates: test-user-b@example.com / <test-password-from-your-env-file>
 -- Username: testuser-b
 -- Email is already confirmed (bypasses verification requirement)
 -- Safe to run multiple times (deletes and recreates user)
@@ -30,7 +30,7 @@ VALUES (
   gen_random_uuid(),
   '00000000-0000-0000-0000-000000000000',
   'test-user-b@example.com',
-  crypt('TestPassword456!', gen_salt('bf')),  -- Hashed password using bcrypt
+  crypt('<test-password-from-your-env-file>', gen_salt('bf')),  -- Hashed password using bcrypt
   now(),  -- Email already confirmed
   now(),
   now(),

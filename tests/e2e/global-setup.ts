@@ -158,7 +158,7 @@ async function ensureAdminUser(): Promise<void> {
       ) VALUES (
         '${ADMIN_USER.id}',
         '${ADMIN_USER.email}',
-        crypt('AdminPassword123!', gen_salt('bf')),
+        crypt((process.env.SEED_ADMIN_PASSWORD ?? ''), gen_salt('bf')),
         NOW(), NOW(), NOW(),
         '00000000-0000-0000-0000-000000000000',
         'authenticated', 'authenticated',
