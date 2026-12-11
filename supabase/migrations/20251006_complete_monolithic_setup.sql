@@ -623,7 +623,9 @@ GRANT ALL ON auth_audit_logs TO service_role;
 -- ============================================================================
 -- PART 8: SEED TEST USER (Primary)
 -- ============================================================================
--- Creates: test@example.com / TestPassword123!
+-- Creates: test@example.com with a random, throwaway password nobody knows (#1550).
+-- The usable test password is set by scripts/seed-test-users.ts from TEST_USER_PRIMARY_PASSWORD,
+-- which deletes and recreates this user. No password is written in this file.
 -- Email is already confirmed (bypasses verification requirement)
 -- Note: User was deleted at start of script for idempotency
 
@@ -650,7 +652,7 @@ VALUES (
   gen_random_uuid(),
   '00000000-0000-0000-0000-000000000000',
   'test@example.com',
-  crypt('TestPassword123!', gen_salt('bf')),  -- Hashed password using bcrypt
+  crypt(encode(gen_random_bytes(24), 'base64'), gen_salt('bf')),  -- random throwaway password, hashed with bcrypt
   now(),  -- Email already confirmed
   now(),
   now(),
