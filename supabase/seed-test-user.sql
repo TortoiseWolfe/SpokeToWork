@@ -3,6 +3,10 @@
 -- Run:     psql -v test_password="$TEST_USER_PRIMARY_PASSWORD" -f supabase/seed-test-user.sql
 -- Email is already confirmed (bypasses verification requirement)
 -- Safe to run multiple times (deletes and recreates user)
+-- Without test_password (for example scripts/supabase-up.sh feeding every seed*.sql
+-- on stdin) this file does nothing: scripts/seed-test-users.ts creates the users.
+
+\if :{?test_password}
 
 -- 1. Delete existing user if present (cascade deletes identities)
 DELETE FROM auth.users WHERE email = 'test@example.com';
@@ -76,3 +80,7 @@ SELECT
   created_at
 FROM auth.users
 WHERE email = 'test@example.com';
+
+\else
+\echo 'seed-test-user.sql: test_password not set, skipped (scripts/seed-test-users.ts seeds the test users)'
+\endif
