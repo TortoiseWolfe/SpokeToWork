@@ -8,6 +8,10 @@ test.describe('Debug Route Sidebar', () => {
     test.setTimeout(120_000); // Sign-in + navigation + screenshots need more than 30s default
     // Skip non-chromium browsers for faster debugging
     test.skip(browserName !== 'chromium', 'Only run on chromium for debugging');
+    test.skip(
+      !process.env.TEST_USER_PRIMARY_PASSWORD,
+      'TEST_USER_PRIMARY_PASSWORD is not set'
+    );
 
     // Capture console messages
     const consoleLogs: string[] = [];
@@ -23,7 +27,7 @@ test.describe('Debug Route Sidebar', () => {
     );
     await page.fill(
       'input[type="password"]',
-      process.env.TEST_USER_PRIMARY_PASSWORD || 'testpassword'
+      process.env.TEST_USER_PRIMARY_PASSWORD ?? ''
     );
     await page.click('button[type="submit"]');
     await page.waitForTimeout(3000);
