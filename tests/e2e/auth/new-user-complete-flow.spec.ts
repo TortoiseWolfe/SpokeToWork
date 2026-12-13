@@ -17,9 +17,9 @@
 import { expect } from '@playwright/test';
 import { test } from '../fixtures/test';
 import {
-  canExecuteSQL,
   escapeSQL,
-  executeSQL,
+  executeSQLStrict,
+  HAS_SQL_ACCESS,
 } from '../utils/supabase-admin';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -27,18 +27,22 @@ const METRO_AREA_ID = '6cc1dd40-76c0-4981-a125-23493a97c1b7'; // Cleveland, TN
 
 const TEST_PASSWORD = process.env.TEST_USER_PRIMARY_PASSWORD!;
 
-// Works against either the hosted project (Management API) or the throwaway
-// local stack used by CI (direct Postgres connection).
+// Skip all tests if the database route (local stack or cloud) or the test
+// password is missing.
 test.beforeEach(() => {
   const missing = [
-    !canExecuteSQL() &&
-      'database credentials (SUPABASE_DB_URL or SUPABASE_ACCESS_TOKEN)',
+    !HAS_SQL_ACCESS && 'SQL access (SUPABASE_SERVICE_ROLE_KEY or cloud token)',
     !TEST_PASSWORD && 'TEST_USER_PRIMARY_PASSWORD',
   ].filter(Boolean);
   if (missing.length) {
     test.skip(true, `Missing required env vars: ${missing.join(', ')}`);
   }
 });
+
+interface SQLResult {
+  message?: string;
+  [key: string]: unknown;
+}
 
 /**
  * Validate UUID format to prevent SQL injection
@@ -47,6 +51,14 @@ function isValidUUID(value: string): boolean {
   const uuidRegex =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   return uuidRegex.test(value);
+}
+
+/**
+ * Execute SQL through the shared helper (local stack or cloud); a failed
+ * query throws, so the flow never continues on a bad setup step.
+ */
+async function executeSQL(query: string): Promise<SQLResult[]> {
+  return (await executeSQLStrict(query)) as SQLResult[];
 }
 
 async function createTestUserDirect(

@@ -10,22 +10,18 @@
 
 import { expect } from '@playwright/test';
 import { test } from '../fixtures/test';
-import {
-  canExecuteSQL,
-  escapeSQL,
-  executeSQL,
-} from '../utils/supabase-admin';
+import { executeSQLStrict, HAS_SQL_ACCESS } from '../utils/supabase-admin';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
-
 const TEST_EMAIL = process.env.TEST_USER_PRIMARY_EMAIL!;
 const TEST_PASSWORD = process.env.TEST_USER_PRIMARY_PASSWORD!;
 
-// Works against either the hosted project (Management API) or the throwaway
-// local stack used by CI (direct Postgres connection).
+// Skip all tests if the SQL route (cloud Management API or local Kong /pg)
+// is not configured; these tests need direct SQL access.
 test.beforeEach(() => {
   const missing = [
-    !canExecuteSQL() && 'database credentials (SUPABASE_DB_URL or SUPABASE_ACCESS_TOKEN)',
+    !HAS_SQL_ACCESS &&
+      'SQL access (cloud SUPABASE_ACCESS_TOKEN or local service key)',
     !TEST_EMAIL && 'TEST_USER_PRIMARY_EMAIL',
     !TEST_PASSWORD && 'TEST_USER_PRIMARY_PASSWORD',
   ].filter(Boolean);
@@ -33,6 +29,17 @@ test.beforeEach(() => {
     test.skip(true, `Missing required env vars: ${missing.join(', ')}`);
   }
 });
+
+/**
+ * Escape single quotes for SQL strings to prevent injection
+ */
+function escapeSQL(str: string): string {
+  return str.replace(/'/g, "''");
+}
+
+// executeSQL (throws on failure) now lives in utils/supabase-admin.ts so it
+// can reach either a cloud project or the local stack CI starts.
+const executeSQL = executeSQLStrict;
 
 /**
  * Get admin user ID by username (dynamic lookup)

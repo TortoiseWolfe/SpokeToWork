@@ -15,27 +15,30 @@
 import { expect } from '@playwright/test';
 import { test } from '../fixtures/test';
 import {
-  canExecuteSQL,
   escapeSQL,
-  executeSQL,
+  executeSQLStrict,
+  HAS_SQL_ACCESS,
 } from '../utils/supabase-admin';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
 const TEST_PASSWORD = process.env.TEST_USER_PRIMARY_PASSWORD!;
 
-// Works against either the hosted project (Management API) or the throwaway
-// local stack used by CI (direct Postgres connection).
+// Skip all tests if the database route (local stack or cloud) or the test
+// password is missing.
 test.beforeEach(() => {
   const missing = [
-    !canExecuteSQL() &&
-      'database credentials (SUPABASE_DB_URL or SUPABASE_ACCESS_TOKEN)',
+    !HAS_SQL_ACCESS && 'SQL access (SUPABASE_SERVICE_ROLE_KEY or cloud token)',
     !TEST_PASSWORD && 'TEST_USER_PRIMARY_PASSWORD',
   ].filter(Boolean);
   if (missing.length) {
     test.skip(true, `Missing required env vars: ${missing.join(', ')}`);
   }
 });
+
+interface SQLResult {
+  [key: string]: unknown;
+}
 
 /**
  * Validate UUID format
@@ -51,6 +54,14 @@ function isValidUUID(value: string): boolean {
  */
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Execute SQL through the shared helper (local stack or cloud); a failed
+ * query throws, so these flows never continue on a bad setup step.
+ */
+async function executeSQL(query: string): Promise<SQLResult[]> {
+  return (await executeSQLStrict(query)) as SQLResult[];
 }
 
 /**

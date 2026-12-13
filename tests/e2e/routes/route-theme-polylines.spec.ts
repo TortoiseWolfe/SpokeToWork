@@ -37,7 +37,10 @@ async function setThemeAndWait(
   page: Page,
   theme: string,
   previousColor?: string | null,
-  layerId = 'all-bike-routes'
+  // The layer the caller will read the colour from. Waiting on that same
+  // layer matters on a fresh database, which has no custom `route-*` layers
+  // to wait on (the old first-`route-*`-layer lookup never saw a change).
+  paintLayerId?: string
 ) {
   await page.evaluate(
     (t) => document.documentElement.setAttribute('data-theme', t),
@@ -77,16 +80,25 @@ async function setThemeAndWait(
       .poll(
         () =>
           page.evaluate(
-            ({ prev, id }) => {
+            ({ prev, layerId }) => {
               const map = (window as any).maplibreMap;
               if (!map) return prev;
+              const id =
+                layerId ??
+                (map.getStyle()?.layers ?? []).filter(
+                  (l: any) =>
+                    l.id.startsWith('route-') &&
+                    !l.id.includes('glow') &&
+                    !l.id.includes('dash')
+                )[0]?.id;
+              if (!id) return prev;
               try {
                 return map.getPaintProperty(id, 'line-color') ?? prev;
               } catch {
                 return prev;
               }
             },
-            { prev: previousColor, id: layerId }
+            { prev: previousColor, layerId: paintLayerId }
           ),
         {
           message: `Paint update after ${theme} (was ${previousColor})`,
@@ -159,7 +171,7 @@ test.describe('Route polyline theming', () => {
     await setThemeAndWait(page, 'light');
     const lightColor = await getRouteLineColor(page, paletteLayer!);
 
-    await setThemeAndWait(page, 'dracula', lightColor);
+    await setThemeAndWait(page, 'dracula', lightColor, paletteLayer);
     const draculaColor = await getRouteLineColor(page, paletteLayer!);
 
     expect(lightColor).toBeTruthy();
@@ -180,7 +192,7 @@ test.describe('Route polyline theming', () => {
     await setThemeAndWait(page, 'dracula');
     const draculaColor = await getRouteLineColor(page, paletteLayer!);
 
-    await setThemeAndWait(page, 'cupcake', draculaColor);
+    await setThemeAndWait(page, 'cupcake', draculaColor, paletteLayer);
     const cupcakeColor = await getRouteLineColor(page, paletteLayer!);
 
     expect(draculaColor).toBeTruthy();

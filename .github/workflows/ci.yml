@@ -61,8 +61,8 @@ jobs:
 
       # Unit tests and the build read NEXT_PUBLIC_SUPABASE_*; they get a
       # throwaway local stack, never the live project's URL or keys.
-      - name: Start local Supabase
-        uses: ./.github/actions/start-local-supabase
+      - name: Make this run's local Supabase settings
+        run: node scripts/e2e-local-keys.mjs
 
       - name: Security audit
         # Only fail on high/critical - low severity elliptic has no patch available.

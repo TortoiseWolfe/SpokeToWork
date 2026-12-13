@@ -41,8 +41,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Make this run's local Supabase settings
+        run: node scripts/e2e-local-keys.mjs
+
       - name: Start local Supabase
-        uses: ./.github/actions/start-local-supabase
+        uses: ./.github/actions/local-supabase
 
       - name: Build application
         run: pnpm run build
