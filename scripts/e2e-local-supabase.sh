@@ -25,7 +25,11 @@ PROJECT="${E2E_COMPOSE_PROJECT:-e2e}"
 : "${SUPABASE_LOCAL_JWT_SECRET:?run scripts/e2e-local-keys.mjs first}"
 : "${SUPABASE_LOCAL_DB_PASSWORD:?run scripts/e2e-local-keys.mjs first}"
 API_PORT="${SUPABASE_API_PORT:-54321}"
-SERVICES="supabase-db supabase-init supabase-auth supabase-rest supabase-meta supabase-realtime supabase-storage supabase-kong"
+SERVICES="supabase-db supabase-init supabase-auth supabase-rest supabase-meta supabase-realtime supabase-kong"
+# Storage is started separately in step 3, before the schema is built (its own
+# first migration drops and recreates storage.foldername(), which the policies
+# in our migration depend on, so it must run first, as it does on hosted Supabase).
+ALL_SERVICES="$SERVICES supabase-storage"
 
 # The throwaway stack also runs Storage (avatar uploads), which the dev stack
 # does not: it lives in a second compose file merged over docker-compose.yml.
@@ -47,7 +51,7 @@ sed \
 echo "== 2. Start the containers"
 # Image pulls from Docker Hub can fail on a busy shared runner: retry.
 for attempt in 1 2 3; do
-  if timeout 600 docker compose -p "$PROJECT" --profile supabase pull --quiet $SERVICES; then
+  if timeout 600 docker compose -p "$PROJECT" --profile supabase pull --quiet $ALL_SERVICES; then
     break
   fi
   echo "::warning::image pull failed (attempt $attempt of 3)"
@@ -71,6 +75,27 @@ done
 if [ "$ready" != "1" ]; then
   echo "::error::database did not become ready"
   dc logs --tail=80 supabase-db
+  exit 1
+fi
+
+NET="${PROJECT}_SpokeToWork"
+curl_in_net() { docker run --rm --network "$NET" curlimages/curl "$@"; }
+
+echo "== 3a. Start Storage and let it build its own schema first"
+timeout 300 docker compose -p "$PROJECT" --profile supabase up -d supabase-storage
+storage_ready=0
+for i in $(seq 1 40); do
+  code=$(curl_in_net -s -o /dev/null -w '%{http_code}' http://supabase-storage:5000/status || true)
+  if [ "$code" = "200" ]; then
+    echo "storage ready after $i checks"
+    storage_ready=1
+    break
+  fi
+  sleep 3
+done
+if [ "$storage_ready" != "1" ]; then
+  echo "::error::storage did not become ready"
+  dc logs --tail=80 supabase-storage
   exit 1
 fi
 
@@ -98,8 +123,6 @@ echo "== 4. Realtime tenant"
 # Same call as scripts/supabase-up.sh Phase 4. It goes through a throw-away
 # curl container on the stack's own network because the realtime port is not
 # published to the host.
-NET="${PROJECT}_SpokeToWork"
-curl_in_net() { docker run --rm --network "$NET" curlimages/curl "$@"; }
 for i in $(seq 1 30); do
   code=$(curl_in_net -s -o /dev/null -w '%{http_code}' \
     http://supabase-realtime:4000/api/tenants \
