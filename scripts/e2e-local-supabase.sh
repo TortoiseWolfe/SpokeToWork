@@ -25,7 +25,11 @@ PROJECT="${E2E_COMPOSE_PROJECT:-e2e}"
 : "${SUPABASE_LOCAL_JWT_SECRET:?run scripts/e2e-local-keys.mjs first}"
 : "${SUPABASE_LOCAL_DB_PASSWORD:?run scripts/e2e-local-keys.mjs first}"
 API_PORT="${SUPABASE_API_PORT:-54321}"
-SERVICES="supabase-db supabase-init supabase-auth supabase-rest supabase-meta supabase-realtime supabase-kong"
+SERVICES="supabase-db supabase-init supabase-auth supabase-rest supabase-meta supabase-realtime supabase-storage supabase-kong"
+
+# The throwaway stack also runs Storage (avatar uploads), which the dev stack
+# does not: it lives in a second compose file merged over docker-compose.yml.
+export COMPOSE_FILE="docker-compose.yml:docker/docker-compose.e2e-storage.yml"
 
 dc() { docker compose -p "$PROJECT" --profile supabase "$@"; }
 
@@ -122,8 +126,9 @@ for i in $(seq 1 40); do
   sql=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/pg/query" \
     -H "apikey: ${SUPABASE_LOCAL_SERVICE_KEY}" \
     -H "Content-Type: application/json" -d '{"query":"select 1"}' || true)
-  echo "check $i: auth=$auth rest=$rest sql=$sql"
-  if [ "$auth" = "200" ] && [ "$rest" = "200" ] && [ "$sql" = "200" ]; then
+  storage=$(curl -s -o /dev/null -w '%{http_code}' "$URL/storage/v1/status" || true)
+  echo "check $i: auth=$auth rest=$rest sql=$sql storage=$storage"
+  if [ "$auth" = "200" ] && [ "$rest" = "200" ] && [ "$sql" = "200" ] && [ "$storage" = "200" ]; then
     echo "local Supabase is up at $URL"
     exit 0
   fi
@@ -131,5 +136,5 @@ for i in $(seq 1 40); do
 done
 echo "::error::local Supabase did not come up"
 dc ps
-dc logs --tail=60 supabase-auth supabase-rest supabase-kong supabase-meta
+dc logs --tail=60 supabase-auth supabase-rest supabase-kong supabase-meta supabase-storage
 exit 1
