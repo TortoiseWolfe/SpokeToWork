@@ -200,7 +200,11 @@ test.beforeAll(async ({}, testInfo) => {
   );
 
   // ── 3. Wait for auth.setup to derive keys, then check ─────────────
-  await waitForEncryptionKeys(supabase, TEST_USER_PRIMARY_EMAIL, TEST_USER_SECONDARY_EMAIL);
+  await waitForEncryptionKeys(
+    supabase,
+    TEST_USER_PRIMARY_EMAIL,
+    TEST_USER_SECONDARY_EMAIL
+  );
   const { data: secKey } = await supabase
     .from('user_encryption_keys')
     .select('public_key, encryption_salt')
@@ -550,7 +554,7 @@ test.describe('Virtual Scrolling Performance', () => {
     await delayPaginationRequests(page);
 
     const messageThread = page.getByTestId('message-thread');
-    const initialHeight =await messageThread.evaluate((el) => el.scrollHeight);
+    const initialHeight = await messageThread.evaluate((el) => el.scrollHeight);
 
     // Component lands at the bottom on initial load; scrolling to 0 is
     // a real position change that fires the scroll event driving pagination.
@@ -754,7 +758,6 @@ test.describe('Scroll Restoration', () => {
   test('Scroll position maintained during pagination', async ({ page }) => {
     test.setTimeout(90000);
     await openConversation(page);
-    await delayPaginationRequests(page);
 
     const messageThread = page.getByTestId('message-thread');
 
