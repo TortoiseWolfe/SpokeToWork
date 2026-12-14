@@ -8,7 +8,8 @@
  * 4. Verify conversation and message exist in database
  */
 
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
 import { executeSQLStrict, HAS_SQL_ACCESS } from '../utils/supabase-admin';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';

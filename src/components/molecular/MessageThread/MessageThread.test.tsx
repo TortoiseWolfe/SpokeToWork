@@ -154,6 +154,60 @@ describe('MessageThread', () => {
         expect(onLoadMore).toHaveBeenCalled();
       });
     });
+
+    it('keeps the view where it was when older messages are prepended, even if the thread grew while waiting', () => {
+      // The thread starts at the top (scrollTop 0), user triggers pagination.
+      const page2 = Array.from({ length: 50 }, (_, i) =>
+        createMockMessage(`msg-${i + 50}`, `Message ${i + 50}`, i + 50)
+      );
+      const olderPage = Array.from({ length: 50 }, (_, i) =>
+        createMockMessage(`msg-${i}`, `Message ${i}`, i)
+      );
+
+      let height = 4000;
+      const { rerender } = render(
+        <MessageThread messages={page2} hasMore={true} loading={false} />
+      );
+      const container = screen.getByTestId('message-thread');
+      Object.defineProperty(container, 'scrollHeight', {
+        configurable: true,
+        get: () => height,
+      });
+      Object.defineProperty(container, 'scrollTop', {
+        configurable: true,
+        writable: true,
+        value: 0,
+      });
+      // The scroll handler records where the user is.
+      container.dispatchEvent(new Event('scroll'));
+
+      // Request in flight: the spinner row appears (56px)...
+      height = 4056;
+      rerender(
+        <MessageThread messages={page2} hasMore={true} loading={true} />
+      );
+      // ...then a status update gives the messages a new array identity
+      // while a row is measured 20px taller. This must not use up the
+      // position that the real prepend needs.
+      height = 4056 + 20;
+      rerender(
+        <MessageThread
+          messages={page2.map((m) => ({ ...m }))}
+          hasMore={true}
+          loading={true}
+        />
+      );
+
+      // Older messages arrive, spinner row disappears in the same commit.
+      height = 4000 + 20 + 50 * 80;
+      rerender(
+        <MessageThread messages={[...olderPage, ...page2]} hasMore={true} />
+      );
+
+      // The first old message sat 56px down (under the spinner row) and now
+      // sits 50 rows of 80px down, so the view moves by the difference.
+      expect((container as HTMLElement).scrollTop).toBe(50 * 80 - 56);
+    });
   });
 
   describe('Jump to Bottom Button', () => {

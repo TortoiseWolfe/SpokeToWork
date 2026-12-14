@@ -3,6 +3,7 @@ import { createLogger } from '@/lib/logger';
 import { supabase } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { createMessagingClient } from '@/lib/supabase/messaging-client';
+import { coalesce } from '@/lib/messaging/coalesce';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 const logger = createLogger('hooks:unreadCount');
@@ -59,8 +60,13 @@ export function useUnreadCount() {
       return;
     }
 
+    // Loading a page of messages marks each one delivered, and every such
+    // update fires the realtime handler below. Collapse the burst into one
+    // refetch at a time, at most one per half second (issue 151).
+    const refetch = coalesce(fetchUnreadCount, 500);
+
     // Initial fetch
-    fetchUnreadCount();
+    void refetch();
 
     // Subscribe to Realtime changes on messages table
     const channel = supabase
@@ -82,7 +88,7 @@ export function useUnreadCount() {
             conversationId &&
             conversationIdsRef.current.includes(conversationId)
           ) {
-            fetchUnreadCount();
+            void refetch();
           }
         }
       )
@@ -93,7 +99,7 @@ export function useUnreadCount() {
     // Visibility change handler - refetch when tab becomes visible
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        fetchUnreadCount();
+        void refetch();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
