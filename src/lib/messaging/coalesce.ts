@@ -13,8 +13,15 @@
  * While a run is in flight, further calls only record that another run is
  * wanted; when the run ends, exactly one more run starts. Every caller gets
  * a promise that settles when a run that started after its call has finished.
+ *
+ * `minGapMs` makes the queued run wait that long after the previous one
+ * finished, so a steady stream of events costs at most one run per gap
+ * instead of back-to-back runs.
  */
-export function coalesce(run: () => Promise<void>): () => Promise<void> {
+export function coalesce(
+  run: () => Promise<void>,
+  minGapMs = 0
+): () => Promise<void> {
   let running = false;
   let again = false;
   let waiters: Array<() => void> = [];
@@ -22,7 +29,12 @@ export function coalesce(run: () => Promise<void>): () => Promise<void> {
   const loop = async () => {
     running = true;
     try {
+      let first = true;
       do {
+        if (!first && minGapMs > 0) {
+          await new Promise((r) => setTimeout(r, minGapMs));
+        }
+        first = false;
         again = false;
         const batch = waiters;
         waiters = [];

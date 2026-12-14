@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { coalesce } from '../coalesce';
 
 function deferred() {
@@ -60,5 +60,26 @@ describe('coalesce', () => {
     await expect(refresh()).resolves.toBeUndefined();
     await refresh();
     expect(runs).toBe(2);
+  });
+
+  it('waits minGapMs before the queued run', async () => {
+    vi.useFakeTimers();
+    try {
+      let runs = 0;
+      const refresh = coalesce(async () => {
+        runs++;
+      }, 300);
+      const first = refresh();
+      const second = refresh();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runs).toBe(1);
+      await vi.advanceTimersByTimeAsync(299);
+      expect(runs).toBe(1);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(runs).toBe(2);
+      await Promise.all([first, second]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
