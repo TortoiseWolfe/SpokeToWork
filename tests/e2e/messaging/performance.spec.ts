@@ -758,6 +758,7 @@ test.describe('Scroll Restoration', () => {
   test('Scroll position maintained during pagination', async ({ page }) => {
     test.setTimeout(90000);
     await openConversation(page);
+    await delayPaginationRequests(page);
 
     const messageThread = page.getByTestId('message-thread');
 
