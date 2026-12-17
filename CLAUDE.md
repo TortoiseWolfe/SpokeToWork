@@ -42,7 +42,7 @@ Workspace conventions (Docker-first mandate, 5-file component pattern, SpecKit `
 
 ## Test users
 
-- ALWAYS read credentials from `.env` (`TEST_USER_PRIMARY_*`, `SECONDARY_*`, `TERTIARY_*` for messaging E2E, `ADMIN_*`). NEVER use a generic password like `TestPassword123!`.
+- ALWAYS read credentials from `.env` (`TEST_USER_PRIMARY_*`, `SECONDARY_*`, `TERTIARY_*` for messaging E2E, `ADMIN_*`). NEVER use a generic password like `<test-password-from-your-env-file>`.
 - Creating auth users via SQL: GoTrue requires `confirmation_token`, `email_change`, `email_change_token_new`, `recovery_token` to be empty strings, NOT NULL, plus a matching `auth.identities` row for login to work (https://github.com/supabase/auth/issues/1940).
 
 ## Gotchas

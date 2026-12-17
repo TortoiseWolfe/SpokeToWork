@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -26,14 +27,14 @@ describe('Account Deletion Contract', () => {
     // Create test user
     const { data } = await supabase.auth.signUp({
       email: testEmail,
-      password: 'ValidPass123!',
+      password: TEST_PASSWORD,
     });
 
     testUserId = data.user!.id;
 
     await supabase.auth.signInWithPassword({
       email: testEmail,
-      password: 'ValidPass123!',
+      password: TEST_PASSWORD,
     });
   });
 

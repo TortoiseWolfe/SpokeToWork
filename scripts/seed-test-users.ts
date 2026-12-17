@@ -144,7 +144,7 @@ async function setupAdminUser(): Promise<boolean> {
         await supabase.auth.admin.createUser({
           id: ADMIN_USER.id, // Fixed UUID for consistent welcome message sender
           email: ADMIN_USER.email,
-          password: 'AdminPassword123!', // Not used - no login needed
+          password: (process.env.SEED_ADMIN_PASSWORD ?? ''), // Not used - no login needed
           email_confirm: true,
           user_metadata: { username: ADMIN_USER.username },
         });

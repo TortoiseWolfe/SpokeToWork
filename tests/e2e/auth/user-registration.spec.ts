@@ -7,10 +7,11 @@
 
 import { test, expect } from '@playwright/test';
 import { signOut } from '../utils/auth-helpers';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 test.describe('User Registration E2E', () => {
   const testEmail = `e2e-registration-${Date.now()}@mailinator.com`;
-  const testPassword = 'ValidPass123!';
+  const testPassword = TEST_PASSWORD;
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
