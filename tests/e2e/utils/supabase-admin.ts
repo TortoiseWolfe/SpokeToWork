@@ -60,7 +60,8 @@ export function escapeSQL(value: string): string {
 }
 
 /**
- * Execute SQL via Supabase Management API (bypasses RLS)
+ * Execute SQL via the Supabase Management API (cloud) or postgres-meta behind
+ * Kong (local stack). Both paths bypass RLS.
  */
 export async function executeSQL(
   query: string,
@@ -122,6 +123,12 @@ export async function executeSQL(
 
   return [];
 }
+
+// Home the route specs assert on (route-home-connection.spec.ts expects route
+// geometry to start here). The live database's test user had this saved; a fresh
+// local database has none, so seed the same point instead of a Chattanooga one.
+const TEST_HOME_LAT = 35.1778384;
+const TEST_HOME_LNG = -84.8353553;
 
 /**
  * Same route as executeSQL, but a failed query throws instead of returning [].
@@ -204,8 +211,54 @@ export async function ensureTestRoutes(userEmail: string): Promise<void> {
   const { user_id, home_latitude, home_longitude, route_count } = result[0];
   const existingRoutes = parseInt(route_count || '0', 10);
 
+  // Seeded routes need a drawn path (route_geometry) or the map has no
+  // `route-*` layers and no start/end markers to assert on, and the primary
+  // user needs a saved home so the home marker renders. Both statements are
+  // idempotent and run on every setup, including when the routes already exist.
+  const seedGeometryAndHome = async (
+    homeLat: number,
+    homeLng: number
+  ): Promise<void> => {
+    await executeSQL(`
+      INSERT INTO user_home_locations (user_id, home_address, home_latitude, home_longitude)
+      VALUES ('${escapeSQL(user_id)}', 'Chattanooga, TN', ${homeLat}, ${homeLng})
+      ON CONFLICT (user_id) DO NOTHING
+    `);
+    await executeSQL(`
+      UPDATE bicycle_routes
+      SET route_geometry = jsonb_build_object(
+        'type', 'LineString',
+        'coordinates', jsonb_build_array(
+          jsonb_build_array(start_longitude, start_latitude),
+          jsonb_build_array(end_longitude, end_latitude)
+        )
+      )
+      WHERE user_id = '${escapeSQL(user_id)}'
+        AND is_system_route = FALSE
+        AND route_geometry IS NULL
+        AND name IN ('Downtown Loop', 'River Trail', 'East Side Route')
+    `);
+    // The map draws the glow layer only for the user's active route
+    // (active_route_planning, one row per user). A fresh database has none,
+    // so make "Downtown Loop" active unless the user already chose one.
+    await executeSQL(`
+      INSERT INTO active_route_planning (user_id, route_id)
+      SELECT '${escapeSQL(user_id)}', br.id
+      FROM bicycle_routes br
+      WHERE br.user_id = '${escapeSQL(user_id)}'
+        AND br.is_system_route = FALSE
+        AND br.name = 'Downtown Loop'
+      LIMIT 1
+      ON CONFLICT (user_id) DO NOTHING
+    `);
+  };
+
   if (existingRoutes >= 2) {
     console.log(`Test user has ${existingRoutes} routes`);
+    await seedGeometryAndHome(
+      home_latitude ?? TEST_HOME_LAT,
+      home_longitude ?? TEST_HOME_LNG
+    );
     return;
   }
 
@@ -218,11 +271,11 @@ export async function ensureTestRoutes(userEmail: string): Promise<void> {
   // so route E2E seeded fixed coordinates and passed regardless of the data.
   if (home_latitude == null || home_longitude == null) {
     console.log(
-      `No home location for ${userEmail} — seeding routes from fallback Chattanooga coordinates`
+      `No home location for ${userEmail} — seeding routes from the fixture home coordinates`
     );
   }
-  const homeLat = home_latitude ?? 35.0456;
-  const homeLng = home_longitude ?? -85.3097;
+  const homeLat = home_latitude ?? TEST_HOME_LAT;
+  const homeLng = home_longitude ?? TEST_HOME_LNG;
 
   const routes = [
     {
@@ -267,6 +320,8 @@ export async function ensureTestRoutes(userEmail: string): Promise<void> {
       )
     `);
   }
+
+  await seedGeometryAndHome(homeLat, homeLng);
 
   console.log(`Created ${routes.length} test routes for ${userEmail}`);
 }

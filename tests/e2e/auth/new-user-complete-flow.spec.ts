@@ -14,8 +14,13 @@
  * This test creates and cleans up test users via the Supabase Management API.
  */
 
-import { test, expect } from '@playwright/test';
-import { executeSQLStrict, HAS_SQL_ACCESS } from '../utils/supabase-admin';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
+import {
+  escapeSQL,
+  executeSQLStrict,
+  HAS_SQL_ACCESS,
+} from '../utils/supabase-admin';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 const METRO_AREA_ID = '6cc1dd40-76c0-4981-a125-23493a97c1b7'; // Cleveland, TN
@@ -37,13 +42,6 @@ test.beforeEach(() => {
 interface SQLResult {
   message?: string;
   [key: string]: unknown;
-}
-
-/**
- * Escape single quotes for SQL strings to prevent SQL injection
- */
-function escapeSQL(value: string): string {
-  return value.replace(/'/g, "''");
 }
 
 /**

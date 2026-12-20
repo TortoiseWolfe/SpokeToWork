@@ -48,14 +48,24 @@ export class CacheService {
       ...msg,
     }));
 
-    // Remove old cached messages for this conversation
-    await messagingDb.messaging_cached_messages
-      .where('conversation_id')
-      .equals(conversationId)
-      .delete();
-
-    // Add new messages to cache
-    await messagingDb.messaging_cached_messages.bulkAdd(cachedMessages);
+    // Replace this conversation's cache in ONE transaction. The page loads
+    // messages from several places at once (first load, realtime, 10 s poll,
+    // pagination); with a separate delete and bulkAdd two overlapping calls
+    // both deleted, then both added the same ids, and the second bulkAdd threw
+    // "Key already exists", which surfaced as "Failed to get message history".
+    // Transactions on the same table run one after another, and bulkPut
+    // overwrites instead of failing on an existing id.
+    await messagingDb.transaction(
+      'rw',
+      messagingDb.messaging_cached_messages,
+      async () => {
+        await messagingDb.messaging_cached_messages
+          .where('conversation_id')
+          .equals(conversationId)
+          .delete();
+        await messagingDb.messaging_cached_messages.bulkPut(cachedMessages);
+      }
+    );
 
     // Cleanup old cache entries (older than 30 days)
     await this.clearOldCache();
