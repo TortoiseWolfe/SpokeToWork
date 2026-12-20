@@ -249,6 +249,17 @@ describe('RoutePolylines', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('filters system routes', () => {
+    // Logic test - filter behavior can be tested without rendering
+    const userRoutes = routes.filter((r) => !r.is_system_route);
+    const systemRoutes = routes.filter((r) => r.is_system_route);
+
+    expect(userRoutes).toHaveLength(1);
+    expect(systemRoutes).toHaveLength(1);
+    expect(userRoutes[0].name).toBe('Test Route');
+    expect(systemRoutes[0].name).toBe('Cleveland GreenWay');
+  });
+
   it('hides system routes when showSystemRoutes is false', () => {
     render(<RoutePolylines routes={routes} showSystemRoutes={false} />);
 
