@@ -3,6 +3,7 @@
 import React, {
   useRef,
   useEffect,
+  useLayoutEffect,
   useState,
   useCallback,
   useMemo,
@@ -78,7 +79,9 @@ export default function MessageThread({
   const parentRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const lastMessageRef = useRef<string | null>(null);
-  const previousScrollHeight = useRef<number>(0);
+  const firstMessageIdRef = useRef<string | null>(null);
+  const lastScrollTop = useRef<number>(0);
+  const lastScrollHeight = useRef<number>(0);
   const shouldAutoScroll = useRef<boolean>(true);
   const scrollingToBottomRef = useRef<boolean>(false);
 
@@ -137,30 +140,40 @@ export default function MessageThread({
     [onDeleteMessage]
   );
 
-  // Scroll restoration: save position before new messages arrive
-  useEffect(() => {
+  // Scroll restoration after older messages are prepended.
+  //
+  // Anchored on the messages themselves, not on the loading flag: a
+  // prepend is "the old first message now sits further down the list".
+  // The previous version saved the height when `loading` turned on and
+  // spent that saved value on the first `messages` change that made the
+  // thread taller, which could be a row being measured while the request
+  // was still in flight. The real prepend then found nothing saved and the
+  // view stayed pinned at the top (issue 151).
+  //
+  // lastScrollTop / lastScrollHeight describe the thread as the user last
+  // saw it (updated by the scroll handler and after every commit), so the
+  // delta below is exactly what the prepend added, minus the spinner row
+  // that disappears in the same commit.
+  useLayoutEffect(() => {
     const parent = parentRef.current;
-    if (!parent) return;
+    const firstId = messages.length > 0 ? messages[0].id : null;
+    const previousFirstId = firstMessageIdRef.current;
 
-    if (loading && hasMore) {
-      // Save current scroll height before pagination
-      previousScrollHeight.current = parent.scrollHeight;
+    if (parent && previousFirstId && firstId !== previousFirstId) {
+      const prependedCount = messages.findIndex(
+        (m) => m.id === previousFirstId
+      );
+      if (prependedCount > 0) {
+        const heightDifference = parent.scrollHeight - lastScrollHeight.current;
+        if (heightDifference > 0) {
+          parent.scrollTop = lastScrollTop.current + heightDifference;
+          lastScrollTop.current = parent.scrollTop;
+        }
+      }
     }
-  }, [loading, hasMore]);
 
-  // Restore scroll position after pagination
-  useEffect(() => {
-    const parent = parentRef.current;
-    if (!parent || !previousScrollHeight.current) return;
-
-    const newScrollHeight = parent.scrollHeight;
-    const heightDifference = newScrollHeight - previousScrollHeight.current;
-
-    if (heightDifference > 0) {
-      // Restore scroll position to maintain view
-      parent.scrollTop = parent.scrollTop + heightDifference;
-      previousScrollHeight.current = 0;
-    }
+    firstMessageIdRef.current = firstId;
+    if (parent) lastScrollHeight.current = parent.scrollHeight;
   }, [messages]);
 
   // Auto-scroll to bottom on new message
@@ -192,6 +205,8 @@ export default function MessageThread({
     if (!parent) return;
 
     const { scrollTop, scrollHeight, clientHeight } = parent;
+    lastScrollTop.current = scrollTop;
+    lastScrollHeight.current = scrollHeight;
     const distanceFromBottom = scrollHeight - (scrollTop + clientHeight);
 
     // Show scroll button if more than threshold from bottom.
