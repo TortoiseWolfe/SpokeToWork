@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './fixtures/test';
 import { TEST_PASSWORD } from '../helpers/test-password';
 
 // Only run on chromium desktop - sidebar requires lg: breakpoint (1024px+)

@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from '../fixtures/test';
 
 /**
  * Route polyline color verification across DaisyUI themes.
@@ -70,6 +71,8 @@ async function setThemeAndWait(
     )
     .toBe(true);
   // Wait for React to process the theme change and update MapLibre paint.
+  // Watch the same palette-driven layer the test asserts on: individual
+  // route-* layers keep their own custom colors and never follow the theme.
   // useDaisyColors reads CSS vars via MutationObserver → useRoutePalette
   // recomputes → RoutePolyline re-renders → react-map-gl calls setPaintProperty.
   if (previousColor) {
