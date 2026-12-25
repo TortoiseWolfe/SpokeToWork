@@ -12,8 +12,13 @@
  * and create/cleanup test users programmatically.
  */
 
-import { test, expect } from '@playwright/test';
-import { executeSQLStrict, HAS_SQL_ACCESS } from '../utils/supabase-admin';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
+import {
+  escapeSQL,
+  executeSQLStrict,
+  HAS_SQL_ACCESS,
+} from '../utils/supabase-admin';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
@@ -33,13 +38,6 @@ test.beforeEach(() => {
 
 interface SQLResult {
   [key: string]: unknown;
-}
-
-/**
- * Escape single quotes for SQL strings
- */
-function escapeSQL(value: string): string {
-  return value.replace(/'/g, "''");
 }
 
 /**
