@@ -86,12 +86,13 @@ describe('RouteSidebar', () => {
     expect(screen.getByText('Planning')).toBeInTheDocument();
   });
 
-  // DEPRECATED: System routes hidden - Feature 048 cancelled
-  // Trail badge only shows for system routes which are now hidden by default
-  it.skip('shows system route badge', () => {
+  // Feature 048 was cancelled: system routes (trails) are always hidden, so
+  // the Trail badge never shows, even when the data holds a system route.
+  it('shows no system route badge while system routes are hidden', () => {
     render(<RouteSidebar />);
 
-    expect(screen.getByText('Trail')).toBeInTheDocument();
+    expect(screen.queryByLabelText('System trail')).not.toBeInTheDocument();
+    expect(screen.queryByText('Trail')).not.toBeInTheDocument();
   });
 
   it('calls onCreateRoute when New button is clicked', async () => {
@@ -127,18 +128,16 @@ describe('RouteSidebar', () => {
     );
   });
 
-  // DEPRECATED: System routes toggle removed - Feature 048 cancelled
-  // System routes are now hidden by default with no toggle
-  it.skip('can hide system routes (trails)', async () => {
-    const user = userEvent.setup();
+  // Feature 048 was cancelled: the "hide trails" toggle was removed and
+  // system routes (trails) are always hidden.
+  it('always hides system routes (trails) and offers no toggle', () => {
     render(<RouteSidebar />);
 
-    await user.click(screen.getByRole('button', { name: /hide trails/i }));
-
-    // After hiding, only user routes should show
     expect(screen.getByText('Morning Loop')).toBeInTheDocument();
-    // Cleveland GreenWay should still be in the DOM but filtered
-    expect(screen.getByText(/1 trails hidden/)).toBeInTheDocument();
+    expect(screen.queryByText('Cleveland GreenWay')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /trails/i })
+    ).not.toBeInTheDocument();
   });
 
   it('displays distance for routes', () => {
