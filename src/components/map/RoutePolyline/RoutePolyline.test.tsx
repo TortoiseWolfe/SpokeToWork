@@ -1,15 +1,54 @@
-import { describe, it, expect, vi } from 'vitest';
-import RoutePolyline from './RoutePolyline';
-import { RoutePolylines } from './RoutePolylines';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, act } from '@testing-library/react';
 import type { BicycleRoute, RouteGeometry } from '@/types/route';
 
 /**
  * RoutePolyline Tests - Feature 041: Bicycle Route Planning
  *
- * NOTE: MapLibre GL requires WebGL which is not available in happy-dom/jsdom.
- * Most tests are skipped in unit tests and should be verified via E2E tests.
- * See: tests/e2e/routes/route-geometry.spec.ts
+ * MapLibre GL needs WebGL, which happy-dom does not have. These tests swap
+ * react-map-gl's Source/Layer/Popup for plain elements that expose the
+ * props RoutePolyline passes them (layer ids and paint), and give useMap a
+ * fake map that records the click handlers RoutePolyline binds. That checks
+ * the component's own logic; the real drawing is covered in E2E
+ * (tests/e2e/routes/route-geometry.spec.ts).
  */
+
+type LayerHandler = (e: { lngLat?: { lng: number; lat: number } }) => void;
+
+const { fakeMap } = vi.hoisted(() => {
+  const handlers: Record<string, LayerHandler> = {};
+  return {
+    fakeMap: {
+      handlers,
+      on: vi.fn((event: string, layerId: string, fn: LayerHandler) => {
+        handlers[`${event}:${layerId}`] = fn;
+      }),
+      off: vi.fn((event: string, layerId: string) => {
+        delete handlers[`${event}:${layerId}`];
+      }),
+      getCanvas: () => ({ style: { cursor: '' } }),
+    },
+  };
+});
+
+vi.mock('react-map-gl/maplibre', () => ({
+  Source: ({ id, children }: { id: string; children: React.ReactNode }) => (
+    <div data-testid={`mock-source-${id}`}>{children}</div>
+  ),
+  Layer: ({ id, paint }: { id: string; paint?: Record<string, unknown> }) => (
+    <div data-testid={`mock-layer-${id}`} data-paint={JSON.stringify(paint)} />
+  ),
+  Popup: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="mock-popup" role="dialog">
+      {children}
+    </div>
+  ),
+  useMap: () => ({ current: fakeMap }),
+}));
+
+// Import components after the mock is set up
+import RoutePolyline from './RoutePolyline';
+import { RoutePolylines } from './RoutePolylines';
 
 // Mock route geometry
 const mockGeometry: RouteGeometry = {
@@ -58,76 +97,156 @@ const mockSystemRoute: BicycleRoute = {
   color: '#10B981',
 };
 
+function paintOf(layerTestId: string): Record<string, unknown> {
+  return JSON.parse(
+    screen.getByTestId(layerTestId).getAttribute('data-paint') || '{}'
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  for (const key of Object.keys(fakeMap.handlers)) {
+    delete fakeMap.handlers[key];
+  }
+});
+
 describe('RoutePolyline', () => {
-  // MapLibre GL requires WebGL which is not available in happy-dom
-  // These tests are skipped and should be verified via E2E tests
-  it.skip('renders route with valid geometry', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('renders route with valid geometry', () => {
+    render(<RoutePolyline route={mockRoute} />);
+
+    expect(
+      screen.getByTestId('mock-source-route-source-route-1')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('mock-layer-route-route-1')).toBeInTheDocument();
+    // A plain user route has no glow and no dash layer
+    expect(
+      screen.queryByTestId('mock-layer-route-route-1-glow')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('mock-layer-route-route-1-dash')
+    ).not.toBeInTheDocument();
   });
 
   it('does not render when geometry is null', () => {
-    const routeWithoutGeometry = {
-      ...mockRoute,
-      route_geometry: null,
-    };
+    const { container } = render(
+      <RoutePolyline route={{ ...mockRoute, route_geometry: null }} />
+    );
 
-    // RoutePolyline returns null early when geometry is null
-    // This is testable without MapLibre context
-    expect(routeWithoutGeometry.route_geometry).toBeNull();
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it.skip('does not render when geometry has less than 2 points', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('renders system route with different styling', () => {
+    render(<RoutePolyline route={mockSystemRoute} />);
+
+    const dash = paintOf('mock-layer-route-system-route-1-dash');
+    expect(dash['line-dasharray']).toEqual([2, 1]);
   });
 
-  it.skip('renders system route with different styling', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('calls onClick when route is clicked', () => {
+    const onClick = vi.fn();
+    render(<RoutePolyline route={mockRoute} onClick={onClick} />);
+
+    expect(fakeMap.on).toHaveBeenCalledWith(
+      'click',
+      'route-route-1',
+      expect.any(Function)
+    );
+
+    act(() => {
+      fakeMap.handlers['click:route-route-1']({
+        lngLat: { lng: -84.86, lat: 35.17 },
+      });
+    });
+
+    expect(onClick).toHaveBeenCalledWith(mockRoute);
+    // The click also opens the route's popup
+    expect(screen.getByTestId('mock-popup')).toHaveTextContent('Test Route');
   });
 
-  it.skip('calls onClick when route is clicked', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('uses custom color when provided', () => {
+    render(<RoutePolyline route={mockRoute} color="#FF0000" />);
+
+    expect(paintOf('mock-layer-route-route-1')['line-color']).toBe('#FF0000');
   });
 
-  it.skip('uses custom color when provided', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('uses custom weight when provided', () => {
+    render(<RoutePolyline route={mockRoute} weight={7} />);
+
+    expect(paintOf('mock-layer-route-route-1')['line-width']).toBe(7);
   });
 
-  it.skip('uses custom weight when provided', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
-  });
+  it('applies active styling when isActive is true', () => {
+    const { rerender } = render(
+      <RoutePolyline route={mockRoute} isActive={false} />
+    );
+    const inactive = paintOf('mock-layer-route-route-1');
+    expect(inactive['line-width']).toBe(4);
+    expect(inactive['line-opacity']).toBe(0.25);
 
-  it.skip('applies active styling when isActive is true', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+    rerender(<RoutePolyline route={mockRoute} isActive />);
+    const active = paintOf('mock-layer-route-route-1');
+    expect(active['line-width']).toBe(10);
+    expect(active['line-opacity']).toBe(1);
+    expect(
+      screen.getByTestId('mock-layer-route-route-1-glow')
+    ).toBeInTheDocument();
   });
 });
 
 describe('RoutePolylines', () => {
   const routes = [mockRoute, mockSystemRoute];
 
-  it.skip('renders multiple routes', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('renders multiple routes', () => {
+    render(<RoutePolylines routes={routes} />);
+
+    expect(screen.getByTestId('mock-layer-route-route-1')).toBeInTheDocument();
+    expect(
+      screen.getByTestId('mock-layer-route-system-route-1')
+    ).toBeInTheDocument();
   });
 
-  it.skip('highlights active route', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('highlights active route', () => {
+    render(<RoutePolylines routes={routes} activeRouteId="system-route-1" />);
+
+    expect(
+      screen.getByTestId('mock-layer-route-system-route-1-glow')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('mock-layer-route-route-1-glow')
+    ).not.toBeInTheDocument();
+    expect(paintOf('mock-layer-route-system-route-1')['line-width']).toBe(10);
+    expect(paintOf('mock-layer-route-route-1')['line-width']).toBe(4);
   });
 
   it('filters out routes without geometry', () => {
-    // Logic test - filter behavior can be tested without rendering
-    const routesWithNull = [
-      mockRoute,
-      { ...mockSystemRoute, route_geometry: null },
-    ];
-
-    const validRoutes = routesWithNull.filter(
-      (r) =>
-        r.route_geometry &&
-        r.route_geometry.coordinates &&
-        r.route_geometry.coordinates.length >= 2
+    render(
+      <RoutePolylines
+        routes={[mockRoute, { ...mockSystemRoute, route_geometry: null }]}
+      />
     );
 
-    expect(validRoutes).toHaveLength(1);
-    expect(validRoutes[0].id).toBe('route-1');
+    expect(screen.getByTestId('mock-layer-route-route-1')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('mock-layer-route-system-route-1')
+    ).not.toBeInTheDocument();
+  });
+
+  // The fewer-than-2-points check lives in RoutePolylines, not RoutePolyline
+  it('does not render a route whose geometry has less than 2 points', () => {
+    const onePoint: RouteGeometry = {
+      type: 'LineString',
+      coordinates: [[-84.87, 35.16]],
+    };
+    render(
+      <RoutePolylines
+        routes={[mockRoute, { ...mockSystemRoute, route_geometry: onePoint }]}
+      />
+    );
+
+    expect(screen.getByTestId('mock-layer-route-route-1')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('mock-layer-route-system-route-1')
+    ).not.toBeInTheDocument();
   });
 
   it('filters system routes', () => {
@@ -141,11 +260,23 @@ describe('RoutePolylines', () => {
     expect(systemRoutes[0].name).toBe('Cleveland GreenWay');
   });
 
-  it.skip('hides system routes when showSystemRoutes is false', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('hides system routes when showSystemRoutes is false', () => {
+    render(<RoutePolylines routes={routes} showSystemRoutes={false} />);
+
+    expect(screen.getByTestId('mock-layer-route-route-1')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('mock-layer-route-system-route-1')
+    ).not.toBeInTheDocument();
   });
 
-  it.skip('hides user routes when showUserRoutes is false', () => {
-    // Tested in E2E: tests/e2e/routes/route-geometry.spec.ts
+  it('hides user routes when showUserRoutes is false', () => {
+    render(<RoutePolylines routes={routes} showUserRoutes={false} />);
+
+    expect(
+      screen.queryByTestId('mock-layer-route-route-1')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId('mock-layer-route-system-route-1')
+    ).toBeInTheDocument();
   });
 });
