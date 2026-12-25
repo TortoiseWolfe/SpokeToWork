@@ -7,7 +7,8 @@
 // attributes and payment creation, but the payment-demo page has a different
 // UI pattern (card consent, PaymentButton).
 
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from '../fixtures/test';
 
 // Test users
 const USER_A = {
