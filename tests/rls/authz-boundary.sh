@@ -9,7 +9,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) \
 cd "$REPO_ROOT"
 
 # Overridable so a CI job can point at whatever local stack it stood up.
-API=${SUPABASE_LOCAL_API_URL:-http://localhost:54321}
+API=${SUPABASE_LOCAL_API_URL:-http://localhost:15421}
 ANON=${SUPABASE_LOCAL_ANON_KEY:-}
 if [ -z "$ANON" ] && [ -f .env ]; then
   ANON=$(grep '^SUPABASE_LOCAL_ANON_KEY=' .env | cut -d= -f2- | tr -d '"'\''\r')
