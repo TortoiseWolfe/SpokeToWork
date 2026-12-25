@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { messageService } from '@/services/messaging/message-service';
 import type { UserProfile } from '@/types/messaging';
 import { createLogger } from '@/lib/logger/logger';
 import { createMessagingClient } from '@/lib/supabase/messaging-client';
+import { coalesce } from '@/lib/messaging/coalesce';
 
 const logger = createLogger('components:organisms:ConversationList:hook');
 
@@ -344,6 +345,17 @@ export function useConversationList() {
     totalUnread: conversations.reduce((sum, c) => sum + c.unreadCount, 0),
   };
 
+  // Realtime events (message inserts, delivery/read updates, membership
+  // changes) arrive in bursts. Reloading the whole list for each one sent
+  // over a thousand overlapping requests in a few seconds, which starved the
+  // open conversation's own requests (issue 151). Funnel them through one
+  // coalescing runner with a short gap between runs.
+  const loadConversationsRef = useRef(loadConversations);
+  loadConversationsRef.current = loadConversations;
+  const refreshConversations = useRef(
+    coalesce(() => loadConversationsRef.current(), 300)
+  ).current;
+
   // Load conversations on mount
   useEffect(() => {
     loadConversations();
@@ -366,7 +378,7 @@ export function useConversationList() {
           logger.debug('Realtime: conversations change', {
             event: payload.eventType,
           });
-          loadConversations();
+          void refreshConversations();
         }
       )
       .on(
@@ -378,7 +390,7 @@ export function useConversationList() {
         },
         (payload) => {
           logger.debug('Realtime: new message', { event: payload.eventType });
-          loadConversations();
+          void refreshConversations();
         }
       )
       .on(
@@ -392,7 +404,7 @@ export function useConversationList() {
           logger.debug('Realtime: message updated', {
             event: payload.eventType,
           });
-          loadConversations();
+          void refreshConversations();
         }
       )
       .on(
@@ -407,7 +419,7 @@ export function useConversationList() {
           logger.debug('Realtime: conversation_members change', {
             event: payload.eventType,
           });
-          loadConversations();
+          void refreshConversations();
         }
       )
       .subscribe((status, err) => {
@@ -426,7 +438,7 @@ export function useConversationList() {
       channel.unsubscribe();
       supabase.removeChannel(channel);
     };
-  }, [loadConversations]);
+  }, [refreshConversations]);
 
   // Archive a conversation
   const archiveConversation = useCallback(

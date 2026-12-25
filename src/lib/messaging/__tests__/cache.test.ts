@@ -89,6 +89,27 @@ describe('CacheService', () => {
       expect(cached.map((m) => m.id)).toEqual(['msg-2', 'msg-3']);
     });
 
+    it('should not fail when two overlapping calls cache the same messages', async () => {
+      const messages = [
+        createMockMessage('msg-1', 'conv-123'),
+        createMockMessage('msg-2', 'conv-123'),
+      ];
+
+      // The messages page loads from several places at once; both calls used
+      // to delete, then bulkAdd the same ids, and the second one threw.
+      await Promise.all([
+        service.cacheMessages('conv-123', messages),
+        service.cacheMessages('conv-123', messages),
+        service.cacheMessages('conv-123', messages),
+      ]);
+
+      const cached = await messagingDb.messaging_cached_messages
+        .where('conversation_id')
+        .equals('conv-123')
+        .toArray();
+      expect(cached.map((m) => m.id).sort()).toEqual(['msg-1', 'msg-2']);
+    });
+
     it('should return 0 when caching empty array', async () => {
       const count = await service.cacheMessages('conv-123', []);
       expect(count).toBe(0);
