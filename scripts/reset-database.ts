@@ -312,10 +312,10 @@ async function main() {
   console.log('Test credentials:');
   console.log(`  Admin:    admin@spoketowork.com (SpokeToWork)`);
   console.log(
-    `  Primary:  test@example.com / ${process.env.TEST_USER_PRIMARY_PASSWORD || 'TestPassword123!'}`
+    `  Primary:  test@example.com / (TEST_USER_PRIMARY_PASSWORD from .env)`
   );
   console.log(
-    `  Tertiary: test-user-b@example.com / ${process.env.TEST_USER_TERTIARY_PASSWORD || 'TestPassword456!'}`
+    `  Tertiary: test-user-b@example.com / (TEST_USER_TERTIARY_PASSWORD from .env)`
   );
   console.log('');
 }

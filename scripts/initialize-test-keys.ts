@@ -10,10 +10,19 @@ import { KeyDerivationService } from '../src/lib/messaging/key-derivation';
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
-// Test user credentials
+// Test user credentials come from the environment, never from this file (#1550).
+// testuser is the primary test user; testuser-b is the tertiary one.
+const primaryPassword = process.env.TEST_USER_PRIMARY_PASSWORD;
+const tertiaryPassword = process.env.TEST_USER_TERTIARY_PASSWORD;
+if (!primaryPassword || !tertiaryPassword) {
+  console.error(
+    'Missing TEST_USER_PRIMARY_PASSWORD or TEST_USER_TERTIARY_PASSWORD in the environment (set them in .env)'
+  );
+  process.exit(1);
+}
 const TEST_USERS = [
-  { username: 'testuser', password: 'TestPassword123!' },
-  { username: 'testuser-b', password: 'TestPassword123!' },
+  { username: 'testuser', password: primaryPassword },
+  { username: 'testuser-b', password: tertiaryPassword },
 ];
 
 async function initializeTestKeys() {
@@ -117,7 +126,7 @@ async function initializeTestKeys() {
   }
 
   console.log(
-    '\n🎉 Done! Users can now unlock messaging with password: TestPassword123!'
+    '\n🎉 Done! Users can now unlock messaging with their TEST_USER_*_PASSWORD from .env'
   );
 }
 
