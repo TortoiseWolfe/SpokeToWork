@@ -1,8 +1,11 @@
 /**
  * Supabase Admin Utilities for E2E Tests
  *
- * Uses Supabase Management API to bypass RLS for test data setup.
- * Requires SUPABASE_ACCESS_TOKEN and NEXT_PUBLIC_SUPABASE_URL in env.
+ * Runs SQL as a superuser to bypass RLS for test data setup. Two routes:
+ *  - cloud project (https://<ref>.supabase.co): Management API, needs
+ *    SUPABASE_ACCESS_TOKEN
+ *  - local stack (localhost / supabase-kong): postgres-meta behind Kong at
+ *    /pg/query, needs SUPABASE_SERVICE_ROLE_KEY. This is the route CI uses.
  *
  * Feature: 062-fix-e2e-auth
  */
@@ -11,7 +14,41 @@ import 'dotenv/config';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const ACCESS_TOKEN = process.env.SUPABASE_ACCESS_TOKEN;
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const PROJECT_REF = SUPABASE_URL?.match(/https:\/\/([^.]+)\.supabase\.co/)?.[1];
+
+/** True when the app under test talks to a local Supabase stack. */
+export const IS_LOCAL_SUPABASE =
+  !!SUPABASE_URL &&
+  /^https?:\/\/(localhost|127\.0\.0\.1|supabase-kong)(:\d+)?(\/|$)/.test(
+    SUPABASE_URL
+  );
+
+/** True when executeSQL can reach a database (cloud or local). */
+export const HAS_SQL_ACCESS = IS_LOCAL_SUPABASE
+  ? !!SERVICE_KEY
+  : !!PROJECT_REF && !!ACCESS_TOKEN;
+
+/** Where executeSQL sends queries, with the headers it needs. */
+function sqlEndpoint(): { url: string; headers: Record<string, string> } {
+  if (IS_LOCAL_SUPABASE) {
+    return {
+      url: `${SUPABASE_URL!.replace(/\/$/, '')}/pg/query`,
+      headers: {
+        apikey: SERVICE_KEY!,
+        Authorization: `Bearer ${SERVICE_KEY}`,
+        'Content-Type': 'application/json',
+      },
+    };
+  }
+  return {
+    url: `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`,
+    headers: {
+      Authorization: `Bearer ${ACCESS_TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+  };
+}
 
 /**
  * Escape a string for safe SQL interpolation.
@@ -23,30 +60,26 @@ export function escapeSQL(value: string): string {
 }
 
 /**
- * Execute SQL via Supabase Management API (bypasses RLS)
+ * Execute SQL via the Supabase Management API (cloud) or postgres-meta behind
+ * Kong (local stack). Both paths bypass RLS.
  */
 export async function executeSQL(
   query: string,
   retries = 5,
   baseDelay = 2000
 ): Promise<unknown[]> {
-  if (!PROJECT_REF || !ACCESS_TOKEN) {
+  if (!HAS_SQL_ACCESS) {
     console.log('Skipping SQL: Missing SUPABASE_URL or ACCESS_TOKEN');
     return [];
   }
 
+  const { url, headers } = sqlEndpoint();
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const response = await fetch(
-      `https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${ACCESS_TOKEN}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ query }),
-      }
-    );
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query }),
+    });
 
     if (response.ok) {
       return response.json();
@@ -91,6 +124,51 @@ export async function executeSQL(
   return [];
 }
 
+// Home the route specs assert on (route-home-connection.spec.ts expects route
+// geometry to start here). The live database's test user had this saved; a fresh
+// local database has none, so seed the same point instead of a Chattanooga one.
+const TEST_HOME_LAT = 35.1778384;
+const TEST_HOME_LNG = -84.8353553;
+
+/**
+ * Same route as executeSQL, but a failed query throws instead of returning [].
+ * For specs that must not continue on a failed setup or assertion query.
+ */
+export async function executeSQLStrict(
+  query: string,
+  retries = 5,
+  baseDelay = 2000
+): Promise<unknown[]> {
+  if (!HAS_SQL_ACCESS) {
+    throw new Error('SQL failed: no SQL access (missing URL or credentials)');
+  }
+  const { url, headers } = sqlEndpoint();
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ query }),
+    });
+
+    if (response.ok) {
+      return response.json();
+    }
+
+    // Handle rate limiting with exponential backoff
+    if (response.status === 429 && attempt < retries) {
+      const delay = baseDelay * Math.pow(2, attempt);
+      console.log(`Rate limited, retrying in ${delay}ms...`);
+      await new Promise((r) => setTimeout(r, delay));
+      continue;
+    }
+
+    const errorText = await response.text();
+    throw new Error(`SQL failed: ${response.status} - ${errorText}`);
+  }
+
+  throw new Error('Exhausted retries');
+}
+
 /**
  * Ensure test user has routes for route E2E tests
  *
@@ -98,8 +176,8 @@ export async function executeSQL(
  * Routes use test user's home coordinates.
  */
 export async function ensureTestRoutes(userEmail: string): Promise<void> {
-  if (!PROJECT_REF || !ACCESS_TOKEN) {
-    console.log('Skipping route setup: Missing SUPABASE_ACCESS_TOKEN');
+  if (!HAS_SQL_ACCESS) {
+    console.log('Skipping route setup: no SQL access');
     return;
   }
 
@@ -133,8 +211,54 @@ export async function ensureTestRoutes(userEmail: string): Promise<void> {
   const { user_id, home_latitude, home_longitude, route_count } = result[0];
   const existingRoutes = parseInt(route_count || '0', 10);
 
+  // Seeded routes need a drawn path (route_geometry) or the map has no
+  // `route-*` layers and no start/end markers to assert on, and the primary
+  // user needs a saved home so the home marker renders. Both statements are
+  // idempotent and run on every setup, including when the routes already exist.
+  const seedGeometryAndHome = async (
+    homeLat: number,
+    homeLng: number
+  ): Promise<void> => {
+    await executeSQL(`
+      INSERT INTO user_home_locations (user_id, home_address, home_latitude, home_longitude)
+      VALUES ('${escapeSQL(user_id)}', 'Chattanooga, TN', ${homeLat}, ${homeLng})
+      ON CONFLICT (user_id) DO NOTHING
+    `);
+    await executeSQL(`
+      UPDATE bicycle_routes
+      SET route_geometry = jsonb_build_object(
+        'type', 'LineString',
+        'coordinates', jsonb_build_array(
+          jsonb_build_array(start_longitude, start_latitude),
+          jsonb_build_array(end_longitude, end_latitude)
+        )
+      )
+      WHERE user_id = '${escapeSQL(user_id)}'
+        AND is_system_route = FALSE
+        AND route_geometry IS NULL
+        AND name IN ('Downtown Loop', 'River Trail', 'East Side Route')
+    `);
+    // The map draws the glow layer only for the user's active route
+    // (active_route_planning, one row per user). A fresh database has none,
+    // so make "Downtown Loop" active unless the user already chose one.
+    await executeSQL(`
+      INSERT INTO active_route_planning (user_id, route_id)
+      SELECT '${escapeSQL(user_id)}', br.id
+      FROM bicycle_routes br
+      WHERE br.user_id = '${escapeSQL(user_id)}'
+        AND br.is_system_route = FALSE
+        AND br.name = 'Downtown Loop'
+      LIMIT 1
+      ON CONFLICT (user_id) DO NOTHING
+    `);
+  };
+
   if (existingRoutes >= 2) {
     console.log(`Test user has ${existingRoutes} routes`);
+    await seedGeometryAndHome(
+      home_latitude ?? TEST_HOME_LAT,
+      home_longitude ?? TEST_HOME_LNG
+    );
     return;
   }
 
@@ -147,11 +271,11 @@ export async function ensureTestRoutes(userEmail: string): Promise<void> {
   // so route E2E seeded fixed coordinates and passed regardless of the data.
   if (home_latitude == null || home_longitude == null) {
     console.log(
-      `No home location for ${userEmail} — seeding routes from fallback Chattanooga coordinates`
+      `No home location for ${userEmail} — seeding routes from the fixture home coordinates`
     );
   }
-  const homeLat = home_latitude ?? 35.0456;
-  const homeLng = home_longitude ?? -85.3097;
+  const homeLat = home_latitude ?? TEST_HOME_LAT;
+  const homeLng = home_longitude ?? TEST_HOME_LNG;
 
   const routes = [
     {
@@ -196,6 +320,8 @@ export async function ensureTestRoutes(userEmail: string): Promise<void> {
       )
     `);
   }
+
+  await seedGeometryAndHome(homeLat, homeLng);
 
   console.log(`Created ${routes.length} test routes for ${userEmail}`);
 }
