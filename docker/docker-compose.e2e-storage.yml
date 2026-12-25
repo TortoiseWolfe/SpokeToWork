@@ -1,0 +1,35 @@
+# Adds Supabase Storage (file uploads, e.g. avatars) to the throwaway local
+# stack that scripts/e2e-local-supabase.sh starts for the E2E tests.
+#
+# It is a second compose file, merged over docker-compose.yml, so the dev
+# stack started by scripts/supabase-up.sh is not changed. No secret is written
+# here: every value comes from the environment settings made by
+# scripts/e2e-local-keys.mjs for this run.
+services:
+  supabase-storage:
+    image: supabase/storage-api:v1.11.13
+    profiles: ['supabase']
+    # It starts before the database roles have their passwords; try again.
+    restart: on-failure
+    depends_on:
+      supabase-db:
+        condition: service_started
+      supabase-rest:
+        condition: service_started
+    environment:
+      ANON_KEY: ${SUPABASE_LOCAL_ANON_KEY:?run scripts/e2e-local-keys.mjs first}
+      SERVICE_KEY: ${SUPABASE_LOCAL_SERVICE_KEY:?run scripts/e2e-local-keys.mjs first}
+      POSTGREST_URL: http://supabase-rest:3000
+      PGRST_JWT_SECRET: ${SUPABASE_LOCAL_JWT_SECRET:?run scripts/e2e-local-keys.mjs first}
+      DATABASE_URL: postgres://supabase_storage_admin:${SUPABASE_LOCAL_DB_PASSWORD:?run scripts/e2e-local-keys.mjs first}@supabase-db:5432/postgres
+      FILE_SIZE_LIMIT: '52428800'
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: stub
+      GLOBAL_S3_BUCKET: stub
+      ENABLE_IMAGE_TRANSFORMATION: 'false'
+    tmpfs:
+      - /var/lib/storage
+    networks:
+      - SpokeToWork
