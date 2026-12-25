@@ -638,7 +638,7 @@ GRANT ALL ON auth_audit_logs TO service_role;
 -- ============================================================================
 -- PART 8: SEED TEST USER (Primary)
 -- ============================================================================
--- Creates: test@example.com / TestPassword123!
+-- Creates: test@example.com / <test-password-from-your-env-file>
 -- Email is already confirmed (bypasses verification requirement)
 -- Note: User was deleted at start of script for idempotency
 
@@ -665,7 +665,7 @@ VALUES (
   gen_random_uuid(),
   '00000000-0000-0000-0000-000000000000',
   'test@example.com',
-  crypt('TestPassword123!', gen_salt('bf')),  -- Hashed password using bcrypt
+  crypt('<test-password-from-your-env-file>', gen_salt('bf')),  -- Hashed password using bcrypt
   now(),  -- Email already confirmed
   now(),
   now(),

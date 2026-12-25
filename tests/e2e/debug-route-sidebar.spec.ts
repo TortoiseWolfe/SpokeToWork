@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './fixtures/test';
+import { TEST_PASSWORD } from '../helpers/test-password';
 
 // Only run on chromium desktop - sidebar requires lg: breakpoint (1024px+)
 test.describe('Debug Route Sidebar', () => {
@@ -24,7 +25,7 @@ test.describe('Debug Route Sidebar', () => {
     );
     await page.fill(
       'input[type="password"]',
-      process.env.TEST_USER_PRIMARY_PASSWORD || 'testpassword'
+      process.env.TEST_USER_PRIMARY_PASSWORD || TEST_PASSWORD
     );
     await page.click('button[type="submit"]');
     await page.waitForTimeout(3000);

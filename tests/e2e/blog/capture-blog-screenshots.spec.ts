@@ -115,6 +115,7 @@ import {
   generateTestEmail,
   DEFAULT_TEST_PASSWORD,
 } from '../utils/test-user-factory';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
@@ -193,7 +194,7 @@ test.describe.serial('Blog Screenshot Capture with Accuracy Audit', () => {
   test.beforeAll(async ({ browser }) => {
     // Create test user with email pre-confirmed via admin API
     const email = generateTestEmail('e2e-blog-screenshots');
-    const password = DEFAULT_TEST_PASSWORD || 'ValidPass123!';
+    const password = DEFAULT_TEST_PASSWORD || TEST_PASSWORD;
     TEST_USER = await createTestUser(email, password);
 
     if (!TEST_USER) {

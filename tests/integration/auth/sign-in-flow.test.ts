@@ -8,13 +8,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createClient } from '@/lib/supabase/client';
 import { validateEmail } from '@/lib/auth/email-validator';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 // Note: Client-side RateLimiter was removed in Feature 050 (Code Consolidation)
 // Server-side rate limiting via checkRateLimit() is the canonical implementation
 
 describe('Sign-In Flow Integration', () => {
   let supabase: ReturnType<typeof createClient>;
   const testEmail = `signin-test-${Date.now()}@example.com`;
-  const testPassword = 'ValidPass123!';
+  const testPassword = TEST_PASSWORD;
   let userId: string;
 
   beforeAll(async () => {
