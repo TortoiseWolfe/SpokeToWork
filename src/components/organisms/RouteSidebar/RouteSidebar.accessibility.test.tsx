@@ -332,12 +332,29 @@ describe('RouteSidebar keyboard scroll navigation (US2)', () => {
     expect(activeRoute).toHaveAttribute('aria-current', 'true');
   });
 
-  // DEPRECATED: System routes hidden - no inactive routes visible to test
-  it.skip('inactive routes do not have aria-current', () => {
+  // System routes are hidden from the list, so use a second user route
+  // as the inactive one.
+  it('inactive routes do not have aria-current', () => {
+    mockUseRoutes.mockReturnValue({
+      ...defaultMockData,
+      routes: [
+        ...defaultMockData.routes,
+        {
+          id: '3',
+          name: 'Evening Ride',
+          color: '#F59E0B',
+          distance_miles: 3.1,
+          is_system_route: false,
+          is_active: true,
+          description: 'Ride home',
+          updated_at: '2025-01-01T08:00:00Z',
+        },
+      ],
+    });
     render(<RouteSidebar />);
 
     const inactiveRoute = screen.getByRole('listitem', {
-      name: /cleveland greenway/i,
+      name: /evening ride/i,
     });
     // aria-current should not be present for inactive routes
     expect(inactiveRoute).not.toHaveAttribute('aria-current');

@@ -18,6 +18,7 @@ import { keyManagementService } from '@/services/messaging/key-service';
 import { checkMessagingKeys } from '@/lib/messaging/key-check';
 import { connectionService } from '@/services/messaging/connection-service';
 import { realtimeService } from '@/lib/messaging/realtime';
+import { coalesce } from '@/lib/messaging/coalesce';
 import { useTypingIndicator } from '@/hooks/useTypingIndicator';
 import { createLogger } from '@/lib/logger/logger';
 import type { DecryptedMessage, SidebarTab } from '@/types/messaging';
@@ -188,6 +189,7 @@ function MessagesContent() {
 
   useEffect(() => {
     if (conversationId && !needsReAuth && !checkingKeys && !keysUnreachable) {
+      olderLoadedRef.current = false;
       // Chain loadConversationInfo then loadMessages to ensure participant info is available before messages render (FR-019)
       loadConversationInfo().then(() => loadMessages());
     }
@@ -199,6 +201,19 @@ function MessagesContent() {
   // connection contention. The polling fallback refetches every 10s when
   // Realtime hasn't delivered recently, guaranteeing eventual delivery.
   const lastRealtimeEventRef = useRef(0);
+  // Realtime, update, reconnect and poll refreshes all go through one
+  // coalescing runner: a burst becomes one request in flight plus one queued,
+  // instead of hundreds that exhaust the browser's connections and starve
+  // "load older messages" (issue 151).
+  const loadMessagesRef = useRef<(loadMore?: boolean) => Promise<void>>(
+    async () => {}
+  );
+  const refreshMessages = useRef(
+    coalesce(() => loadMessagesRef.current(false))
+  ).current;
+  // Set once an older page has been prepended: later refreshes must keep it
+  // and must not rewind the paging cursor.
+  const olderLoadedRef = useRef(false);
   useEffect(() => {
     if (!conversationId || needsReAuth || checkingKeys) return;
 
@@ -206,11 +221,11 @@ function MessagesContent() {
       conversationId,
       () => {
         lastRealtimeEventRef.current = Date.now();
-        loadMessages();
+        void refreshMessages();
       },
       () => {
         // Reconnection catch-up
-        loadMessages();
+        void refreshMessages();
       },
       () => {
         // Signal subscription readiness (used by E2E tests)
@@ -227,7 +242,7 @@ function MessagesContent() {
     const pollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (Date.now() - lastRealtimeEventRef.current < 10_000) return;
-      loadMessages().then(() => {
+      refreshMessages().then(() => {
         if (typeof document !== 'undefined') {
           document.body.setAttribute(
             'data-messages-last-poll',
@@ -256,7 +271,7 @@ function MessagesContent() {
       conversationId,
       () => {
         // Reload messages when a status changes (delivered_at, read_at, edits)
-        loadMessages();
+        void refreshMessages();
       }
     );
 
@@ -355,12 +370,25 @@ function MessagesContent() {
       );
 
       if (loadMore) {
+        olderLoadedRef.current = true;
         setMessages((prev) => [...result.messages, ...prev]);
       } else {
         setMessages((prev) => {
+          // A refresh returns only the newest page. Once older pages have
+          // been loaded, keep them so a background refresh does not throw
+          // the user's history away.
+          const firstSeq = result.messages[0]?.sequence_number;
+          const older =
+            olderLoadedRef.current && firstSeq !== undefined
+              ? prev.filter(
+                  (m) =>
+                    !m.id.startsWith('optimistic-') &&
+                    m.sequence_number < firstSeq
+                )
+              : [];
           // Preserve optimistic messages not yet confirmed by server
           const optimistic = prev.filter((m) => m.id.startsWith('optimistic-'));
-          if (optimistic.length === 0) return result.messages;
+          if (optimistic.length === 0) return [...older, ...result.messages];
           // Remove optimistic messages whose content already appears in server results
           const serverOwnContent = new Set(
             result.messages.filter((m) => m.isOwn).map((m) => m.content)
@@ -368,7 +396,7 @@ function MessagesContent() {
           const pending = optimistic.filter(
             (m) => !serverOwnContent.has(m.content)
           );
-          return [...result.messages, ...pending];
+          return [...older, ...result.messages, ...pending];
         });
 
         if (result.messages.length > 0) {
@@ -389,8 +417,10 @@ function MessagesContent() {
         messageService.markAsDelivered(messageIds).catch(() => {});
       }
 
-      setHasMore(result.has_more);
-      setCursor(result.cursor);
+      if (loadMore || !olderLoadedRef.current) {
+        setHasMore(result.has_more);
+        setCursor(result.cursor);
+      }
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Failed to load messages';
@@ -523,6 +553,8 @@ function MessagesContent() {
       throw err;
     }
   };
+
+  loadMessagesRef.current = loadMessages;
 
   const handleLoadMore = () => {
     if (!loading && hasMore) {
