@@ -96,6 +96,19 @@ services:
             - anon
             - admin
 
+  ## Storage (file uploads). Only the throwaway E2E stack runs this service
+  ## (docker/docker-compose.e2e-storage.yml); Storage checks the caller's own
+  ## token, so the gateway does not add key checks here.
+  - name: storage-v1
+    url: http://supabase-storage:5000
+    routes:
+      - name: storage-v1-route
+        strip_path: true
+        paths:
+          - /storage/v1
+    plugins:
+      - name: cors
+
   ## Meta (postgres-meta)
   - name: meta
     url: http://supabase-meta:8080
