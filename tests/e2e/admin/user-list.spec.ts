@@ -18,7 +18,12 @@ async function createAdminPage(browser: Browser): Promise<Page> {
     storageState: { cookies: [], origins: [] },
   });
   const page = await ctx.newPage();
-  test.skip(!ADMIN_PASSWORD, 'Admin password not configured in .env');
+  // A person's own machine may have no admin password; the checks must.
+  test.skip(
+    !ADMIN_PASSWORD && !process.env.CI,
+    'Admin password not configured in .env'
+  );
+  expect(ADMIN_PASSWORD, 'TEST_USER_ADMIN_PASSWORD is not set').not.toBe('');
   await loginAndVerify(page, { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
   return page;
 }

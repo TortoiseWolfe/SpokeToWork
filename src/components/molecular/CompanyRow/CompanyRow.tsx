@@ -61,9 +61,14 @@ function CompanyRowComponent({
   testId = 'company-row',
   'data-company-id': dataCompanyId,
 }: CompanyRowProps) {
-  // Feature 051: render counter for E2E memoization assertions
+  // Feature 051: render counter for E2E memoization assertions. The browser
+  // tests run against a production build made with NEXT_PUBLIC_E2E_TEST_MODE,
+  // so that build keeps the counter too; a deployed site does not set it.
+  const countRenders =
+    process.env.NODE_ENV !== 'production' ||
+    process.env.NEXT_PUBLIC_E2E_TEST_MODE === 'true';
   const renderCount = useRef(0);
-  if (process.env.NODE_ENV !== 'production') {
+  if (countRenders) {
     renderCount.current += 1;
   }
 
@@ -88,9 +93,7 @@ function CompanyRowComponent({
     <tr
       data-testid={testId}
       data-company-id={dataCompanyId}
-      data-render-count={
-        process.env.NODE_ENV !== 'production' ? renderCount.current : undefined
-      }
+      data-render-count={countRenders ? renderCount.current : undefined}
       className={`hover cursor-pointer ${isSelected ? 'active' : ''} ${
         !company.is_active ? 'opacity-60' : ''
       } ${className}`}

@@ -15,8 +15,10 @@ import * as crypto from 'crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import {
   executeSQL,
+  executeSQLStrict,
   escapeSQL,
   ensureTestRoutes,
+  IS_LOCAL_SUPABASE,
 } from './utils/supabase-admin';
 import { getPrebakedKeysForUser, hasPrebakedKeys } from './utils/prebaked-keys';
 import { createTestUser, getUserByEmail } from './utils/test-user-factory';
@@ -48,7 +50,9 @@ async function cleanupOrphanedE2EUsers(): Promise<void> {
   // Only clean up dynamically created users (e2e-shared-*), NOT shard users (e2e-s*).
   // Shard users are created once and persist across runs — just like production.
   // Deleting them forces re-creation, which causes sign-in failures.
-  console.log('🧹 Cleaning up orphaned e2e-shared-* test users (preserving shard users)...');
+  console.log(
+    '🧹 Cleaning up orphaned e2e-shared-* test users (preserving shard users)...'
+  );
 
   try {
     const countResult = (await executeSQL(
@@ -207,8 +211,48 @@ async function ensureAdminUser(): Promise<void> {
     console.log('✓ Admin user created with encryption keys');
   } catch (error) {
     console.warn('⚠ Admin seeding warning:', error);
-    // Don't fail tests if seeding fails — tests will skip if admin is missing
+    // Don't fail the whole run if seeding fails — the admin specs sign in as
+    // this account and will say so.
   }
+}
+
+/**
+ * Give the admin account the password the admin specs sign in with, and the
+ * flag the app and the database read to decide who is an admin
+ * (user_profiles.is_admin). The checks make the password up for one run.
+ *
+ * Only ever touches a local, throwaway stack; against a hosted project it
+ * changes nothing. A failure here is not swallowed.
+ */
+async function ensureAdminLogin(): Promise<void> {
+  const password = process.env.TEST_USER_ADMIN_PASSWORD;
+  if (!password) return;
+  if (!IS_LOCAL_SUPABASE) {
+    console.warn('⚠ Not a local stack: leaving the admin account as it is');
+    return;
+  }
+  const email = process.env.TEST_USER_ADMIN_EMAIL ?? ADMIN_USER.email;
+
+  const users = (await executeSQLStrict(
+    `UPDATE auth.users
+     SET encrypted_password = crypt('${escapeSQL(password)}', gen_salt('bf')),
+         updated_at = NOW()
+     WHERE email = '${escapeSQL(email)}'
+     RETURNING id`
+  )) as { id: string }[];
+  if (!users[0]?.id) {
+    throw new Error(`Admin account ${email} does not exist`);
+  }
+
+  const profiles = (await executeSQLStrict(
+    `UPDATE user_profiles SET is_admin = true
+     WHERE id = '${escapeSQL(users[0].id)}'
+     RETURNING id`
+  )) as { id: string }[];
+  if (!profiles[0]?.id) {
+    throw new Error(`Admin account ${email} has no profile row`);
+  }
+  console.log('✓ Admin account can sign in');
 }
 
 /**
@@ -329,11 +373,15 @@ async function ensureTestUserKeys(): Promise<void> {
               ON CONFLICT DO NOTHING
             `);
             // Create user profile
-            await adminClient.from('user_profiles').upsert(
-              { id: userId, display_name: displayName },
-              { onConflict: 'id' }
+            await adminClient
+              .from('user_profiles')
+              .upsert(
+                { id: userId, display_name: displayName },
+                { onConflict: 'id' }
+              );
+            console.log(
+              `  ✓ Created shard user: ${email} (${userId.slice(0, 8)}...)`
             );
-            console.log(`  ✓ Created shard user: ${email} (${userId.slice(0, 8)}...)`);
           } else {
             console.warn(`  ⚠ Failed to create ${email} — no ID returned`);
           }
@@ -765,9 +813,7 @@ async function ensureCompaniesForTestUser(): Promise<void> {
     .from('private_companies')
     .upsert(seedRows, { onConflict: 'id' });
   if (upsertErr) {
-    throw new Error(
-      `ensureCompaniesForTestUser upsert: ${upsertErr.message}`
-    );
+    throw new Error(`ensureCompaniesForTestUser upsert: ${upsertErr.message}`);
   }
 
   const { data: verify, error: verifyErr } = await adminClient
@@ -820,6 +866,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 
   await cleanupOrphanedE2EUsers();
   await ensureAdminUser();
+  await ensureAdminLogin();
   await ensurePrimaryTestUser();
   await ensureTestUserKeys();
   await ensureModerationTestData();
@@ -846,7 +893,5 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   // (46k+ rows were observed causing 10s queries on 2026-04-04)
   await executeSQL(
     `DELETE FROM auth.audit_log_entries WHERE created_at < NOW() - INTERVAL '1 hour'`
-  ).catch((err: unknown) =>
-    console.warn('⚠ Audit log cleanup warning:', err)
-  );
+  ).catch((err: unknown) => console.warn('⚠ Audit log cleanup warning:', err));
 }
