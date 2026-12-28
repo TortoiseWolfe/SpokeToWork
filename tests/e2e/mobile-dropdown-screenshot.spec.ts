@@ -2,24 +2,18 @@ import { expect } from '@playwright/test';
 import { test } from './fixtures/test';
 
 test.describe('Mobile Dropdown Menu Screenshots', () => {
-  test('should capture dropdown menu on mobile', async ({ page }) => {
-    // Hamburger menu uses md:hidden — only visible below 768px
-    const viewport = page.viewportSize();
-    test.skip(
-      !viewport || viewport.width >= 768,
-      'Mobile-only test — hamburger hidden on desktop'
-    );
+  // Hamburger menu uses md:hidden — only visible below 768px
+  test.use({ viewport: { width: 390, height: 844 } });
 
+  test('should capture dropdown menu on mobile', async ({ page }) => {
     // Navigate to the home page
     await page.goto('/');
 
     // Wait for page to load
     await page.waitForLoadState('networkidle');
 
-    // Find the mobile hamburger menu (it's a label, not a button)
-    const menuLabel = page
-      .locator('.dropdown.dropdown-end.md\\:hidden label')
-      .first();
+    // Find the mobile hamburger menu
+    const menuButton = page.getByRole('button', { name: 'Navigation menu' });
 
     // Take screenshot before opening
     await page.screenshot({
@@ -27,8 +21,8 @@ test.describe('Mobile Dropdown Menu Screenshots', () => {
       fullPage: false,
     });
 
-    // Open the dropdown by clicking the label
-    await menuLabel.click();
+    // Open the dropdown
+    await menuButton.click();
 
     // Wait for dropdown to be visible
     await page.waitForTimeout(500); // Animation time
@@ -40,7 +34,9 @@ test.describe('Mobile Dropdown Menu Screenshots', () => {
     });
 
     // Verify dropdown is visible
-    const dropdownMenu = page.locator('.dropdown-content.menu');
+    const dropdownMenu = page
+      .locator('.dropdown', { has: menuButton })
+      .locator('.dropdown-content.menu');
     await expect(dropdownMenu).toBeVisible();
   });
 });
