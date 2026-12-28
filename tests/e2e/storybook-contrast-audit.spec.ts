@@ -7,8 +7,9 @@
  * Run: docker compose exec -e STORYBOOK_URL=http://localhost:6006 spoketowork \
  *   npx playwright test tests/e2e/storybook-contrast-audit.spec.ts --config=tests/e2e/storybook-audit.config.ts
  */
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { test } from './fixtures/test';
+import { forEachStory } from './utils/story-pool';
 import * as fs from 'fs';
 
 const STORYBOOK_URL = process.env.STORYBOOK_URL || 'http://localhost:6006';
@@ -68,20 +69,9 @@ test.describe('WCAG Contrast Audit', () => {
     test.setTimeout(900_000);
 
     const violations: ContrastViolation[] = [];
-    let processed = 0;
-    let browserCrashed = false;
 
-    for (const story of stories) {
-      processed++;
-
-      if (browserCrashed) {
-        try {
-          page = await context.newPage();
-          browserCrashed = false;
-        } catch {
-          continue;
-        }
-      }
+    const check = async (page: Page, story: StoryEntry) => {
+      let browserCrashed = false;
 
       try {
         await page.goto(
@@ -145,10 +135,10 @@ test.describe('WCAG Contrast Audit', () => {
         // Skip story on error
       }
 
-      if (processed % 100 === 0) {
-        console.log(`  ...${processed}/${stories.length} stories checked`);
-      }
-    }
+      return browserCrashed;
+    };
+
+    await forEachStory(context, page, stories, check);
 
     // === REPORT ===
     console.log('\n' + '='.repeat(80));

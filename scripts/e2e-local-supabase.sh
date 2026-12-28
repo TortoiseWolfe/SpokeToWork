@@ -25,15 +25,20 @@ PROJECT="${E2E_COMPOSE_PROJECT:-e2e}"
 : "${SUPABASE_LOCAL_JWT_SECRET:?run scripts/e2e-local-keys.mjs first}"
 : "${SUPABASE_LOCAL_DB_PASSWORD:?run scripts/e2e-local-keys.mjs first}"
 API_PORT="${SUPABASE_API_PORT:-54321}"
-SERVICES="supabase-db supabase-init supabase-auth supabase-rest supabase-meta supabase-realtime supabase-kong"
+SERVICES="supabase-db supabase-init supabase-auth supabase-rest supabase-meta supabase-realtime supabase-kong supabase-fn-delete-account supabase-fake-github"
 # Storage is started separately in step 3, before the schema is built (its own
 # first migration drops and recreates storage.foldername(), which the policies
 # in our migration depend on, so it must run first, as it does on hosted Supabase).
 ALL_SERVICES="$SERVICES supabase-storage"
 
-# The throwaway stack also runs Storage (avatar uploads), which the dev stack
-# does not: it lives in a second compose file merged over docker-compose.yml.
+# The throwaway stack also runs Storage (avatar uploads), the account-deletion
+# function and a stand-in GitHub, which the dev stack does not: they live in a
+# second compose file merged over docker-compose.yml.
 export COMPOSE_FILE="docker-compose.yml:docker/docker-compose.e2e-storage.yml"
+# The stand-in GitHub checks nothing, but sign-in needs a non-empty value: a
+# random one for this run only, passed in the environment and never printed.
+E2E_STAND_IN_GITHUB="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+export E2E_STAND_IN_GITHUB
 
 dc() { docker compose -p "$PROJECT" --profile supabase "$@"; }
 
@@ -150,8 +155,10 @@ for i in $(seq 1 40); do
     -H "apikey: ${SUPABASE_LOCAL_SERVICE_KEY}" \
     -H "Content-Type: application/json" -d '{"query":"select 1"}' || true)
   storage=$(curl -s -o /dev/null -w '%{http_code}' "$URL/storage/v1/status" || true)
-  echo "check $i: auth=$auth rest=$rest sql=$sql storage=$storage"
-  if [ "$auth" = "200" ] && [ "$rest" = "200" ] && [ "$sql" = "200" ] && [ "$storage" = "200" ]; then
+  fn=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS "$URL/functions/v1/delete-user-account" || true)
+  github=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:54399/health || true)
+  echo "check $i: auth=$auth rest=$rest sql=$sql storage=$storage fn=$fn github=$github"
+  if [ "$auth" = "200" ] && [ "$rest" = "200" ] && [ "$sql" = "200" ] && [ "$storage" = "200" ] && [ "$fn" = "200" ] && [ "$github" = "200" ]; then
     echo "local Supabase is up at $URL"
     exit 0
   fi
@@ -159,5 +166,5 @@ for i in $(seq 1 40); do
 done
 echo "::error::local Supabase did not come up"
 dc ps
-dc logs --tail=60 supabase-auth supabase-rest supabase-kong supabase-meta supabase-storage
+dc logs --tail=60 supabase-auth supabase-rest supabase-kong supabase-meta supabase-storage supabase-fn-delete-account supabase-fake-github
 exit 1

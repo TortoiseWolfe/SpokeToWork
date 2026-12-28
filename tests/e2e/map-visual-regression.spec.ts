@@ -110,11 +110,6 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 }
 
 test.describe('Map Visual Regression Tests', () => {
-  // Firefox headless CI: MapLibre + external CartoDB tile loading is unreliable
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Firefox headless CI: MapLibre external tile loading is unreliable'
-  );
   // CI can be slow to initialize MapLibre + load external tiles — extend timeout
   // waitForMapLoad uses up to 55s + 30s for bike routes, so 120s gives headroom
   test.setTimeout(120000);
@@ -302,10 +297,6 @@ test.describe('Map Visual Regression Tests', () => {
 });
 
 test.describe('Route Layer Visibility', () => {
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Firefox headless CI: MapLibre external tile loading is unreliable'
-  );
   test.setTimeout(60000);
 
   test.beforeEach(async ({ page }) => {
@@ -364,11 +355,6 @@ test.describe('Route Layer Visibility', () => {
 });
 
 test.describe('Theme Switching Visual Tests', () => {
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Firefox headless CI: MapLibre external tile loading is unreliable'
-  );
-
   test('no visual glitches during rapid theme toggles', async ({ page }) => {
     await page.goto('/map');
     await dismissBanner(page);
@@ -439,10 +425,6 @@ test.describe('Theme Switching Visual Tests', () => {
 });
 
 test.describe('Marker Variants Visual Tests', () => {
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Firefox headless CI: MapLibre external tile loading is unreliable'
-  );
   test.setTimeout(60000);
   test('marker variants should be visually distinct', async ({ page }) => {
     await page.goto('/map');

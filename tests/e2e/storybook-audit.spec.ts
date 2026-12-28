@@ -6,8 +6,9 @@
  * Run: docker compose exec -e STORYBOOK_URL=http://localhost:6006 spoketowork \
  *   npx playwright test --config=tests/e2e/storybook-audit.config.ts
  */
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { test } from './fixtures/test';
+import { forEachStory } from './utils/story-pool';
 
 const STORYBOOK_URL = process.env.STORYBOOK_URL || 'http://localhost:6006';
 const PER_STORY_TIMEOUT = 15_000; // 15s max per story (including evaluate)
@@ -86,29 +87,9 @@ test.describe('Storybook Visual Audit', () => {
     test.setTimeout(600_000); // 10 minutes
 
     const issues: Issue[] = [];
-    let processed = 0;
-    let browserCrashed = false;
 
-    for (const story of stories) {
-      processed++;
-
-      // If browser crashed, try to recover with a fresh page
-      if (browserCrashed) {
-        try {
-          page = await context.newPage();
-          browserCrashed = false;
-        } catch {
-          issues.push({
-            storyId: story.id,
-            title: story.title,
-            name: story.name,
-            severity: 'error',
-            message: 'Browser context closed, cannot recover',
-          });
-          continue;
-        }
-      }
-
+    const check = async (page: Page, story: StoryEntry) => {
+      let browserCrashed = false;
       const consoleErrors: string[] = [];
 
       const consoleHandler = (
@@ -239,11 +220,18 @@ test.describe('Storybook Visual Audit', () => {
         page.removeListener('pageerror', errorHandler);
       }
 
-      // Progress every 50 stories
-      if (processed % 50 === 0) {
-        console.log(`  ...${processed}/${stories.length} stories checked`);
-      }
-    }
+      return browserCrashed;
+    };
+
+    await forEachStory(context, page, stories, check, (story) => {
+      issues.push({
+        storyId: story.id,
+        title: story.title,
+        name: story.name,
+        severity: 'error',
+        message: 'Browser context closed, cannot recover',
+      });
+    });
 
     // === REPORT ===
     console.log('\n' + '='.repeat(80));

@@ -127,6 +127,10 @@ export default defineConfig({
       retries: process.env.CI ? 1 : 0,
       use: {
         ...devices['Desktop Firefox'],
+        // Headless Firefox has no WebGL without a GPU, so MapLibre cannot
+        // draw. In a virtual screen (xvfb-run, see e2e.yml) it uses software
+        // rendering, so in CI it runs with a window.
+        headless: !process.env.CI,
         storageState: './tests/e2e/fixtures/storage-state-auth.json',
         // Firefox needs longer action timeout for navigation tracking
         actionTimeout: 15000,

@@ -720,12 +720,6 @@ test.describe('Virtual Scrolling Performance', () => {
 // ─── Keyboard Navigation ────────────────────────────────────────────────────
 
 test.describe('Keyboard Navigation', () => {
-  test.beforeEach(async ({ browserName }) => {
-    test.skip(
-      browserName === 'firefox',
-      'Skip on firefox: argon2id 90s/modal exceeds CI timeout'
-    );
-  });
   test('T169: Keyboard navigation through messages', async ({ page }) => {
     test.setTimeout(90000); // openConversation needs 45-60s on CI reload path
     await openConversation(page);
@@ -790,12 +784,6 @@ test.describe('Keyboard Navigation', () => {
 // ─── Scroll Restoration ─────────────────────────────────────────────────────
 
 test.describe('Scroll Restoration', () => {
-  test.beforeEach(async ({ browserName }) => {
-    test.skip(
-      browserName === 'firefox',
-      'Skip on firefox: argon2id 90s/modal exceeds CI timeout'
-    );
-  });
   test('Scroll position maintained during pagination', async ({ page }) => {
     test.setTimeout(90000);
     await openConversation(page);

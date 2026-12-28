@@ -8,7 +8,7 @@
  * Coverage Target: 100%
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { KeyDerivationService } from '../key-derivation';
 import { ARGON2_CONFIG, CRYPTO_PARAMS } from '@/types/messaging';
 
@@ -55,6 +55,22 @@ describe('KeyDerivationService', () => {
 
       expect(keyPair1.publicKeyJwk.x).toBe(keyPair2.publicKeyJwk.x);
       expect(keyPair1.publicKeyJwk.y).toBe(keyPair2.publicKeyJwk.y);
+    });
+
+    it('should derive the same public key when the first key cannot be exported (Firefox)', async () => {
+      const password = 'a-unit-test-phrase';
+      const salt = service.generateSalt();
+      const usual = await service.deriveKeyPair({ password, salt });
+
+      const spy = vi
+        .spyOn(crypto.subtle, 'exportKey')
+        .mockRejectedValueOnce(
+          new DOMException('The operation failed', 'OperationError')
+        );
+      const fallback = await service.deriveKeyPair({ password, salt });
+      spy.mockRestore();
+
+      expect(fallback.publicKeyJwk).toEqual(usual.publicKeyJwk);
     });
 
     it('should derive different key pair from different password', async () => {

@@ -222,15 +222,9 @@ test.describe('Complete User Messaging Workflow (Feature 024)', () => {
     ({ browserName }) => browserName === 'firefox' || browserName === 'webkit',
     'Firefox/WebKit: slow Argon2id + Realtime on CI'
   );
-  test.beforeEach(async ({ browserName }) => {
-    // This test DELETEs user_connections rows. Running on 3 browser shards
-    // simultaneously causes cross-shard interference — one shard's cleanup
-    // deletes another's test data. Chromium-only prevents this.
-    test.skip(
-      browserName !== 'chromium',
-      'Chromium-only: prevents cross-shard interference on shared test state'
-    );
-
+  test.beforeEach(async () => {
+    // This test DELETEs user_connections rows. Every CI job starts its own
+    // database, so browsers cannot touch each other's rows.
     const client = getAdminClient();
     if (client) {
       await ensureUserProfiles(client);

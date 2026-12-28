@@ -33,3 +33,43 @@ services:
       - /var/lib/storage
     networks:
       - SpokeToWork
+
+  # The account-deletion server function, run from the same file that is
+  # deployed to the hosted project. Deno 1.x, like the hosted Edge Runtime.
+  supabase-fn-delete-account:
+    image: denoland/deno:alpine-1.46.3
+    profiles: ['supabase']
+    # It downloads its imports at startup; try again if that fails.
+    restart: on-failure
+    command: run --no-lock --allow-net --allow-env /functions/delete-user-account/index.ts
+    environment:
+      SUPABASE_URL: http://supabase-kong:8000
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_LOCAL_SERVICE_KEY:?run scripts/e2e-local-keys.mjs first}
+    volumes:
+      - ./supabase/functions:/functions:ro
+    networks:
+      - SpokeToWork
+
+  # A stand-in for GitHub, so the "Continue with GitHub" round trip can be
+  # tested with no GitHub account and no real credential. It shares the sign-in
+  # service's network, so http://localhost:54399 reaches it both from that
+  # service and (through the port published below) from the test browser.
+  supabase-fake-github:
+    image: denoland/deno:alpine-1.46.3
+    profiles: ['supabase']
+    command: run --no-lock --allow-net /fake/e2e-fake-github.mjs
+    volumes:
+      - ./docker/e2e-fake-github.mjs:/fake/e2e-fake-github.mjs:ro
+    network_mode: 'service:supabase-auth'
+    depends_on:
+      - supabase-auth
+
+  supabase-auth:
+    ports:
+      - '127.0.0.1:54399:54399'
+    environment:
+      GOTRUE_EXTERNAL_GITHUB_URL: http://localhost:54399
+      # The stand-in accepts anything; these only have to be non-empty. The
+      # second is made new on each run by scripts/e2e-local-supabase.sh.
+      GOTRUE_EXTERNAL_GITHUB_CLIENT_ID: stand-in-client
+      GOTRUE_EXTERNAL_GITHUB_SECRET: ${E2E_STAND_IN_GITHUB:?made by the test start script}

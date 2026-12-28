@@ -109,6 +109,18 @@ services:
     plugins:
       - name: cors
 
+  ## Server functions. Only the throwaway E2E stack runs this one; the function
+  ## checks the caller's own token, as it does on hosted Supabase.
+  - name: fn-delete-user-account
+    url: http://supabase-fn-delete-account:8000
+    routes:
+      - name: fn-delete-user-account-route
+        strip_path: true
+        paths:
+          - /functions/v1/delete-user-account
+    plugins:
+      - name: cors
+
   ## Meta (postgres-meta)
   - name: meta
     url: http://supabase-meta:8080

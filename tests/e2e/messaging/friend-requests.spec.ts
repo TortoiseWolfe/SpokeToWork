@@ -165,15 +165,9 @@ test.describe('Friend Request Flow', () => {
     ({ browserName }) => browserName === 'firefox' || browserName === 'webkit',
     'Firefox/WebKit: slow Argon2id + Realtime on CI'
   );
-  test.beforeEach(async ({ browserName }) => {
-    // Friend request tests DELETE and CREATE user_connections rows.
-    // Running on 3 browser shards simultaneously causes cross-shard
-    // interference — one shard's cleanup deletes another's test data.
-    // Chromium-only prevents this; the UI logic is browser-independent.
-    test.skip(
-      browserName !== 'chromium',
-      'Chromium-only: prevents cross-shard interference on shared test state'
-    );
+  test.beforeEach(async () => {
+    // Friend request tests DELETE and CREATE user_connections rows. Every CI
+    // job starts its own database, so browsers cannot touch each other's rows.
 
     // Clean up any existing connections between test users
     await cleanupConnections();
