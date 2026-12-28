@@ -26,6 +26,7 @@ import {
   DEFAULT_TEST_PASSWORD,
 } from '../utils/test-user-factory';
 import { waitForSignInFormHydrated } from '../utils/auth-helpers';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 let testUser: { id: string; email: string; password: string } | null = null;
 
@@ -33,7 +34,7 @@ test.describe('Avatar Upload Flow', () => {
   test.beforeAll(async () => {
     // Create test user with email pre-confirmed via admin API
     const email = generateTestEmail('e2e-avatar');
-    const password = DEFAULT_TEST_PASSWORD || 'ValidPass123!';
+    const password = DEFAULT_TEST_PASSWORD || TEST_PASSWORD;
     testUser = await createTestUser(email, password);
 
     if (!testUser) {

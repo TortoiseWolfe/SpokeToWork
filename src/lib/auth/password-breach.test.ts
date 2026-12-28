@@ -4,6 +4,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { checkPasswordBreach, formatBreachWarning } from './password-breach';
+import { TEST_PASSWORD } from '../../../tests/helpers/test-password';
 
 // Mock fetch globally
 const mockFetch = vi.fn();
@@ -68,7 +69,7 @@ describe('password-breach', () => {
         status: 429,
       });
 
-      const result = await checkPasswordBreach('testpassword');
+      const result = await checkPasswordBreach(TEST_PASSWORD);
       expect(result.breached).toBe(false);
       expect(result.error).toBe('Rate limited');
     });
@@ -79,7 +80,7 @@ describe('password-breach', () => {
         status: 500,
       });
 
-      const result = await checkPasswordBreach('testpassword');
+      const result = await checkPasswordBreach(TEST_PASSWORD);
       expect(result.breached).toBe(false);
       expect(result.error).toContain('HIBP API error');
     });
@@ -87,7 +88,7 @@ describe('password-breach', () => {
     it('should handle network errors gracefully', async () => {
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
 
-      const result = await checkPasswordBreach('testpassword');
+      const result = await checkPasswordBreach(TEST_PASSWORD);
       expect(result.breached).toBe(false);
       expect(result.error).toBe('Network error');
     });

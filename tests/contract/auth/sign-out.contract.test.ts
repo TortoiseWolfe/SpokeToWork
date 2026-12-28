@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { TEST_PASSWORD } from '../../helpers/test-password';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -14,7 +15,7 @@ const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 describe('Supabase Auth Sign-Out Contract', () => {
   let supabase: SupabaseClient;
   const testEmail = `signout-test-${Date.now()}@example.com`;
-  const testPassword = 'ValidPass123!';
+  const testPassword = TEST_PASSWORD;
 
   beforeEach(async () => {
     supabase = createClient(url, anonKey, { auth: { persistSession: false } });

@@ -20,6 +20,7 @@
  * - Private key is discarded (not needed at runtime)
  */
 
+import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import * as crypto from 'crypto';
 
@@ -161,8 +162,12 @@ async function setupAdminUser(): Promise<boolean> {
           id: ADMIN_USER.id, // Fixed UUID for consistent welcome message sender
           email: ADMIN_USER.email,
           // Welcome messages need no login. The admin E2E specs do sign in:
-          // CI passes a per-job random TEST_USER_ADMIN_PASSWORD.
-          password: adminPasswordFromEnv ?? 'AdminPassword123!',
+          // CI passes a per-job random TEST_USER_ADMIN_PASSWORD. Without one,
+          // the password is random and never written down.
+          password:
+            adminPasswordFromEnv ??
+            process.env.SEED_ADMIN_PASSWORD ??
+            `Aa1!${randomUUID()}`,
           email_confirm: true,
           user_metadata: { username: ADMIN_USER.username },
         });
