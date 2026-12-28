@@ -47,7 +47,9 @@ function MessagesContent() {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(!conversationId);
 
   const [messages, setMessages] = useState<DecryptedMessage[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Only an older-page load sets this. Background refreshes must not, or a
+  // scroll to the top that lands during one is silently dropped.
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [sending, setSending] = useState(false);
   // Set when a send fails, so MessageInput can put the text back. The token
   // makes the same content restorable more than once.
@@ -190,6 +192,9 @@ function MessagesContent() {
   useEffect(() => {
     if (conversationId && !needsReAuth && !checkingKeys && !keysUnreachable) {
       olderLoadedRef.current = false;
+      // The previous conversation's paging state must not be used for this one
+      setHasMore(false);
+      setCursor(null);
       // Chain loadConversationInfo then loadMessages to ensure participant info is available before messages render (FR-019)
       loadConversationInfo().then(() => loadMessages());
     }
@@ -360,7 +365,12 @@ function MessagesContent() {
     if (!conversationId) return;
 
     try {
-      setLoading(true);
+      if (loadMore) {
+        setLoadingOlder(true);
+        // Before the request, so a refresh that finishes meanwhile does not
+        // rewind the paging cursor
+        olderLoadedRef.current = true;
+      }
       setError(null);
 
       const result = await messageService.getMessageHistory(
@@ -370,7 +380,6 @@ function MessagesContent() {
       );
 
       if (loadMore) {
-        olderLoadedRef.current = true;
         setMessages((prev) => [...result.messages, ...prev]);
       } else {
         setMessages((prev) => {
@@ -426,7 +435,7 @@ function MessagesContent() {
         err instanceof Error ? err.message : 'Failed to load messages';
       setError(message);
     } finally {
-      setLoading(false);
+      if (loadMore) setLoadingOlder(false);
     }
   };
 
@@ -557,7 +566,7 @@ function MessagesContent() {
   loadMessagesRef.current = loadMessages;
 
   const handleLoadMore = () => {
-    if (!loading && hasMore) {
+    if (!loadingOlder && hasMore) {
       loadMessages(true);
     }
   };
@@ -711,7 +720,7 @@ function MessagesContent() {
                       onDeleteMessage={handleDeleteMessage}
                       onLoadMore={handleLoadMore}
                       hasMore={hasMore}
-                      loading={loading}
+                      loading={loadingOlder}
                       sending={sending}
                       participantName={participantName}
                       isTyping={typingIndicator.isTyping}
