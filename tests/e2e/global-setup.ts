@@ -162,7 +162,7 @@ async function ensureAdminUser(): Promise<void> {
       ) VALUES (
         '${ADMIN_USER.id}',
         '${ADMIN_USER.email}',
-        crypt('AdminPassword123!', gen_salt('bf')),
+        crypt(gen_random_uuid()::text || gen_random_uuid()::text, gen_salt('bf')),
         NOW(), NOW(), NOW(),
         '00000000-0000-0000-0000-000000000000',
         'authenticated', 'authenticated',
