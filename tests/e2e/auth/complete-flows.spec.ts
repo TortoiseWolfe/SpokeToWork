@@ -3,8 +3,8 @@
  *
  * Comprehensive tests for all critical user journeys:
  * 1. Email/Password Signup → Welcome Message
- * 2. OAuth Signup → Setup → Welcome Message (manual - requires OAuth interaction)
- * 3. OAuth Unlock with Existing Keys (manual - requires OAuth interaction)
+ * 2. OAuth Signup → Setup → Welcome Message (stand-in GitHub)
+ * 3. OAuth Unlock with Existing Keys (stand-in GitHub)
  * 4. Account Deletion
  * 5. Sign Out and Sign Back In
  *
@@ -19,6 +19,11 @@ import {
   executeSQLStrict,
   HAS_SQL_ACCESS,
 } from '../utils/supabase-admin';
+import {
+  findUserId,
+  newGitHubEmail,
+  signInWithGitHub,
+} from '../utils/fake-github';
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 
@@ -321,15 +326,7 @@ test.describe('Flow 1: Email/Password Signup → Welcome Message', () => {
 
   test('New user sign-in triggers key initialization and welcome message', async ({
     page,
-    browserName,
   }) => {
-    // hash-wasm Argon2id requires SharedArrayBuffer; Firefox and WebKit block it
-    // without COOP/COEP headers. Key initialization silently fails in SignInForm
-    // catch block, and the test polls hasEncryptionKeys() for 60s — always false.
-    test.skip(
-      browserName === 'firefox' || browserName === 'webkit',
-      'SharedArrayBuffer unavailable on Firefox/WebKit without COOP/COEP headers'
-    );
     test.setTimeout(120000); // Key creation polling can take up to 45s on Firefox CI
     const testEmail = `e2e-flow1-${Date.now()}@mailinator.com`;
     let testUserId: string | null = null;
@@ -487,72 +484,27 @@ test.describe('Flow 4: Account Deletion', () => {
         .getByRole('button', { name: /delete.*account/i })
         .first();
 
-      const deleteButtonVisible = await deleteButton
-        .isVisible({ timeout: 5000 })
-        .catch(() => false);
+      await deleteButton.click();
 
-      if (deleteButtonVisible) {
-        await deleteButton.click();
-        await page.waitForTimeout(1000);
+      // Type "DELETE" in the confirmation modal and confirm
+      await page.locator('#confirmation-input').fill('DELETE');
+      await page
+        .getByRole('button', { name: /delete.*account/i })
+        .last()
+        .click();
 
-        // Look for confirmation input (type "DELETE") in modal
-        const confirmInput = page.locator('#confirmation-input');
+      // The server function removes the user; wait until it has
+      await expect
+        .poll(() => userExistsInAuth(testUserId!), { timeout: 30000 })
+        .toBe(false);
 
-        const confirmInputVisible = await confirmInput
-          .isVisible({ timeout: 3000 })
-          .catch(() => false);
+      // Verify profile was deleted (cascade)
+      expect(await profileExists(testUserId)).toBe(false);
 
-        if (confirmInputVisible) {
-          await confirmInput.fill('DELETE');
+      // User was deleted, don't clean up again
+      testUserId = null;
 
-          // Click confirm delete button in modal
-          const confirmButton = page
-            .getByRole('button', { name: /delete.*account/i })
-            .last();
-          await confirmButton.click();
-
-          // Wait for deletion and redirect — Edge Function may take time
-          await page.waitForTimeout(10000);
-
-          // Verify user no longer exists
-          const userExistsAfter = await userExistsInAuth(testUserId);
-          console.log(`User exists after deletion: ${userExistsAfter}`);
-
-          if (userExistsAfter) {
-            // Edge Function (delete-user-account) may not be deployed.
-            // Check for error message on the page.
-            const hasError = await page
-              .locator('.alert-error')
-              .or(page.getByText(/failed|error/i))
-              .isVisible({ timeout: 2000 })
-              .catch(() => false);
-            console.log(`Deletion error visible: ${hasError}`);
-            console.log(
-              'Account deletion Edge Function may not be deployed — skipping assertion'
-            );
-            test.skip(true, 'delete-user-account Edge Function not available');
-            return;
-          }
-
-          expect(userExistsAfter).toBe(false);
-
-          // Verify profile was deleted (cascade)
-          const profileExistsAfter = await profileExists(testUserId);
-          console.log(`Profile exists after deletion: ${profileExistsAfter}`);
-          expect(profileExistsAfter).toBe(false);
-
-          // User was deleted, don't clean up again
-          testUserId = null;
-
-          console.log('Flow 4 PASSED: Account deletion');
-        } else {
-          console.log('Confirmation modal not found');
-          test.skip();
-        }
-      } else {
-        console.log('Delete account button not found on account page');
-        test.skip();
-      }
+      console.log('Flow 4 PASSED: Account deletion');
     } finally {
       // Only clean up if user wasn't deleted
       if (testUserId) {
@@ -625,15 +577,7 @@ test.describe('Flow 4: Account Deletion', () => {
 test.describe('Flow 5: Sign Out and Sign Back In', () => {
   test.describe.configure({ retries: 0 });
 
-  test('Sign out clears session, sign in restores access', async ({
-    page,
-    browserName,
-  }) => {
-    // hash-wasm Argon2id requires SharedArrayBuffer; Firefox blocks it without COOP/COEP headers
-    test.skip(
-      browserName === 'firefox',
-      'SharedArrayBuffer unavailable on Firefox without COOP/COEP headers'
-    );
+  test('Sign out clears session, sign in restores access', async ({ page }) => {
     test.setTimeout(120000); // Two sign-ins + key polling on Firefox CI
     const testEmail = `e2e-flow5-${Date.now()}@mailinator.com`;
     let testUserId: string | null = null;
@@ -758,31 +702,88 @@ test.describe('Flow 5: Sign Out and Sign Back In', () => {
 // OAUTH FLOWS (Manual testing required - OAuth requires browser interaction)
 // =============================================================================
 
-test.describe('OAuth Flows (Manual Verification)', () => {
+test.describe('OAuth Flows', () => {
   test.describe.configure({ retries: 0 });
+  // These start signed out: GitHub is how each one signs in.
+  test.use({ storageState: { cookies: [], origins: [] } });
 
-  test.skip('Flow 2: OAuth Signup → Setup → Welcome (requires manual OAuth)', async () => {
-    // This flow requires:
-    // 1. Sign in via GitHub OAuth
-    // 2. Navigate to /messages
-    // 3. Get redirected to /messages/setup
-    // 4. Enter messaging password
-    // 5. Verify keys created and welcome message sent
-    //
-    // Cannot be automated without OAuth provider mock
-    console.log('OAuth Flow 2 requires manual testing');
+  async function setUpMessaging(page: import('@playwright/test').Page) {
+    await page.goto(`${BASE_URL}/messages`);
+    await page.waitForURL(/\/messages\/setup/, { timeout: 45000 });
+    await page.locator('#setup-password').fill(TEST_PASSWORD);
+    await page.locator('#setup-confirm').fill(TEST_PASSWORD);
+    await page
+      .getByRole('button', { name: 'Set Up Encrypted Messaging' })
+      .click();
+    await page.waitForURL(/\/messages(?!\/setup)/, { timeout: 90000 });
+  }
+
+  test('Flow 2: OAuth Signup → Setup → Welcome', async ({ page }) => {
+    test.setTimeout(150000);
+    const email = newGitHubEmail('flow2');
+    let userId: string | null = null;
+
+    try {
+      await signInWithGitHub(page, email);
+      userId = await findUserId(email);
+      expect(userId).toBeTruthy();
+      expect(await hasEncryptionKeys(userId!)).toBe(false);
+
+      await dismissFloatingUI(page);
+      await setUpMessaging(page);
+
+      await expect
+        .poll(() => hasEncryptionKeys(userId!), { timeout: 45000 })
+        .toBe(true);
+      await expect
+        .poll(() => getWelcomeMessageSent(userId!), { timeout: 45000 })
+        .toBe(true);
+      expect(await hasWelcomeMessage(userId!)).toBe(true);
+    } finally {
+      userId ??= await findUserId(email);
+      if (userId) await deleteTestUserDirect(userId);
+    }
   });
 
-  test.skip('Flow 3: OAuth Unlock with Existing Keys (requires manual OAuth)', async () => {
-    // This flow requires:
-    // 1. OAuth user with existing keys (from previous setup)
-    // 2. Sign in via OAuth
-    // 3. Navigate to /messages
-    // 4. ReAuthModal appears (keys not in memory)
-    // 5. Enter messaging password to unlock
-    // 6. Verify welcome message sent if not already
-    //
-    // Cannot be automated without OAuth provider mock
-    console.log('OAuth Flow 3 requires manual testing');
+  test('Flow 3: OAuth Unlock with Existing Keys', async ({ page, browser }) => {
+    test.setTimeout(240000);
+    const email = newGitHubEmail('flow3');
+    let userId: string | null = null;
+    // A second browser with nothing stored: the keys are not in memory there.
+    const later = await browser.newContext();
+
+    try {
+      await signInWithGitHub(page, email);
+      userId = await findUserId(email);
+      expect(userId).toBeTruthy();
+      await dismissFloatingUI(page);
+      await setUpMessaging(page);
+      await expect
+        .poll(() => getWelcomeMessageSent(userId!), { timeout: 45000 })
+        .toBe(true);
+
+      // As for an account whose welcome message never went out.
+      await executeSQL(
+        `UPDATE user_profiles SET welcome_message_sent = false WHERE id = '${escapeSQL(userId!)}'`
+      );
+
+      const second = await later.newPage();
+      await signInWithGitHub(second, email);
+      await dismissFloatingUI(second);
+      await second.goto(`${BASE_URL}/messages`);
+      const password = second.locator('#reauth-password');
+      await expect(password).toBeVisible({ timeout: 45000 });
+      await password.fill(TEST_PASSWORD);
+      await second.getByRole('button', { name: /unlock messages/i }).click();
+      await expect(password).toBeHidden({ timeout: 90000 });
+
+      await expect
+        .poll(() => getWelcomeMessageSent(userId!), { timeout: 45000 })
+        .toBe(true);
+    } finally {
+      await later.close();
+      userId ??= await findUserId(email);
+      if (userId) await deleteTestUserDirect(userId);
+    }
   });
 });

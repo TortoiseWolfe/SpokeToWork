@@ -1,94 +1,75 @@
 // Security Hardening: OAuth CSRF Attack E2E Test
 // Feature 017 - Task T014
 // Purpose: Test OAuth CSRF protection prevents session hijacking
+//
+// The `state` check is not in this app's own code. The sign-in service signs the
+// `state` it sends to GitHub and refuses a callback whose state is missing or
+// altered. That is checked below against a stand-in GitHub.
 
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { test } from '../fixtures/test';
+import {
+  actAsGitHubUser,
+  captureAuthorizeUrl,
+  newGitHubEmail,
+  redirectTarget,
+  removeGitHubUser,
+  signInWithGitHub,
+} from '../utils/fake-github';
+
+const API_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+async function expectSignedOut(page: Page): Promise<void> {
+  await page.goto('/profile');
+  await expect(page).toHaveURL(/sign-in/, { timeout: 15000 });
+}
 
 test.describe('OAuth CSRF Protection - REQ-SEC-002', () => {
-  // Requires live OAuth redirect flow — the static export cannot intercept
-  // GitHub redirects in headless Chromium. Also the button text is
-  // "Continue with GitHub" not "Sign in with GitHub" as the tests expect.
-  test.skip(
-    true,
-    'Requires live OAuth redirect flow and real GitHub provider — not testable against static export'
-  );
+  test.use({ storageState: { cookies: [], origins: [] } });
 
   test('should reject OAuth callback with modified state parameter', async ({
     page,
     context,
   }) => {
-    // Navigate to sign-in page
-    await page.goto('/sign-in');
+    const modified = 'attacker-controlled-state-token-12345';
+    const target = await redirectTarget(
+      context,
+      `${API_URL}/auth/v1/callback?code=test-code&state=${modified}`
+    );
+    expect(new URL(target).searchParams.get('error_description')).toBe(
+      'OAuth callback with invalid state'
+    );
 
-    // Click "Sign in with GitHub" button
-    const githubButton = page.locator('button:has-text("Sign in with GitHub")');
-    await expect(githubButton).toBeVisible();
-
-    // Intercept the OAuth redirect to capture the state parameter
-    let capturedState: string | null = null;
-
-    page.on('request', (request) => {
-      const url = new URL(request.url());
-      if (
-        url.hostname === 'github.com' &&
-        url.pathname === '/login/oauth/authorize'
-      ) {
-        capturedState = url.searchParams.get('state');
-      }
-    });
-
-    // Click the GitHub OAuth button
-    await githubButton.click();
-
-    // Wait for redirect to GitHub (state should be captured)
-    await page.waitForURL(/github\.com/, { timeout: 5000 }).catch(() => {
-      // May not actually redirect in test environment
-    });
-
-    // Verify state was generated
-    expect(capturedState).toBeTruthy();
-
-    // Simulate attacker modifying the state parameter
-    const modifiedState = 'attacker-controlled-state-token-12345';
-
-    // Navigate directly to callback with modified state
-    await page.goto(`/auth/callback?code=test-code&state=${modifiedState}`);
-
-    // Should see error message about invalid state
-    await expect(
-      page.locator('text=/invalid.*state|csrf.*detected|unauthorized/i')
-    ).toBeVisible({
-      timeout: 3000,
-    });
-
-    // Should NOT be signed in
-    const profileLink = page.locator('a[href="/profile"]');
-    await expect(profileLink).not.toBeVisible();
+    await page.goto(`/auth/callback?code=test-code&state=${modified}`);
+    await expect(page).toHaveURL(/sign-in/, { timeout: 15000 });
+    await expectSignedOut(page);
   });
 
   test('should prevent OAuth callback without state parameter', async ({
     page,
+    context,
   }) => {
-    // Navigate directly to OAuth callback without state
+    const target = await redirectTarget(
+      context,
+      `${API_URL}/auth/v1/callback?code=test-code`
+    );
+    expect(new URL(target).searchParams.get('error_description')).toBe(
+      'OAuth state parameter missing'
+    );
+
     await page.goto('/auth/callback?code=test-code');
-
-    // Should see error about missing state
-    await expect(
-      page.locator('text=/missing.*state|invalid.*request/i')
-    ).toBeVisible({
-      timeout: 3000,
-    });
-
-    // Should not be authenticated
-    await page.goto('/profile');
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/sign-in/, { timeout: 15000 });
+    await expectSignedOut(page);
   });
 
   test('should reject reused state token (replay attack)', async ({
     page,
     context,
   }) => {
+    test.skip(
+      true,
+      'Not run yet: waits on a sign-in design decision (issue 157)'
+    );
     // This test simulates an attacker trying to replay a captured OAuth state token
 
     // Step 1: Legitimate user initiates OAuth flow
@@ -128,31 +109,29 @@ test.describe('OAuth CSRF Protection - REQ-SEC-002', () => {
   });
 
   test('should timeout expired state tokens', async ({ page }) => {
-    // Generate a state token
-    await page.goto('/sign-in');
-    const githubButton = page.locator('button:has-text("Sign in with GitHub")');
+    const authorizeUrl = await captureAuthorizeUrl(page);
+    await actAsGitHubUser(page.context(), newGitHubEmail('expiry'));
+    const toGitHub = new URL(
+      await redirectTarget(page.context(), authorizeUrl)
+    );
 
-    let capturedState: string | null = null;
+    const state = toGitHub.searchParams.get('state');
+    expect(state).toBeTruthy();
 
-    page.on('request', (request) => {
-      const url = new URL(request.url());
-      if (url.hostname === 'github.com') {
-        capturedState = url.searchParams.get('state');
-      }
-    });
-
-    await githubButton.click();
-    await page.waitForTimeout(1000);
-
-    // In real test, would wait 6 minutes for token to expire
-    // For now, just verify the mechanism exists
-    expect(capturedState).toBeTruthy();
-
-    // In actual implementation, states expire after 5 minutes
-    // This would require database manipulation or time mocking to test properly
+    // The state is a signed token that carries its own end time: five minutes.
+    const claims = JSON.parse(
+      Buffer.from(state!.split('.')[1], 'base64url').toString()
+    ) as { exp: number };
+    const secondsLeft = claims.exp - Date.now() / 1000;
+    expect(secondsLeft).toBeGreaterThan(0);
+    expect(secondsLeft).toBeLessThanOrEqual(330);
   });
 
   test('should validate state session ownership', async ({ browser }) => {
+    test.skip(
+      true,
+      'Not run yet: waits on a sign-in design decision (issue 157)'
+    );
     // Simulate CSRF attack: Attacker initiates OAuth, victim completes it
 
     // Attacker's browser session
