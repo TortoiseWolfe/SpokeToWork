@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MessageThread from './MessageThread';
 import type { DecryptedMessage } from '@/types/messaging';
@@ -211,6 +211,54 @@ describe('MessageThread', () => {
   });
 
   describe('Jump to Bottom Button', () => {
+    // A thread whose rows turn out taller while the smooth scroll travels: the
+    // scroll ends where the bottom was at the click, 62px above where it is now.
+    const renderGrowingThread = () => {
+      render(
+        <MessageThread
+          messages={Array.from({ length: 10 }, (_, i) =>
+            createMockMessage(`msg-${i}`, `Message ${i}`, i)
+          )}
+        />
+      );
+      const container = screen.getByTestId('message-thread');
+      let height = 2000;
+      let top = 0;
+      Object.defineProperty(container, 'scrollHeight', { get: () => height });
+      Object.defineProperty(container, 'clientHeight', { value: 400 });
+      Object.defineProperty(container, 'scrollTop', {
+        get: () => top,
+        set: (value: number) => {
+          top = Math.min(value, height - 400);
+        },
+      });
+      container.scrollTo = vi.fn(() => {
+        top = height - 400;
+        height += 62;
+      }) as unknown as typeof container.scrollTo;
+      fireEvent.scroll(container);
+      return { container, gap: () => height - top - 400 };
+    };
+
+    it('reaches the bottom when the thread grows during the jump', async () => {
+      const { gap } = renderGrowingThread();
+
+      await userEvent.click(await screen.findByTestId('jump-to-bottom'));
+      expect(gap()).toBe(62);
+
+      await waitFor(() => expect(gap()).toBe(0));
+    });
+
+    it('stops steering once the user scrolls', async () => {
+      const { container, gap } = renderGrowingThread();
+
+      await userEvent.click(await screen.findByTestId('jump-to-bottom'));
+      fireEvent.wheel(container);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      expect(gap()).toBe(62);
+    });
+
     it('shows jump to bottom button when scrolled away', async () => {
       const messages = Array.from({ length: 50 }, (_, i) =>
         createMockMessage(`msg-${i}`, `Message ${i}`, i)

@@ -544,7 +544,9 @@ test.describe('Virtual Scrolling Performance', () => {
         if (!el) return false;
         return el.scrollHeight - (el.scrollTop + el.clientHeight) < 50;
       },
-      { timeout: 30000 }
+      // The second argument is handed to the function; options come third
+      undefined,
+      { timeout: 10000 }
     );
     await expect(jumpButton).not.toBeVisible({ timeout: 5000 });
   });

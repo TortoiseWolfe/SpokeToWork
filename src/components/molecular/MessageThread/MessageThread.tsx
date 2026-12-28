@@ -49,6 +49,10 @@ export interface MessageThreadProps {
 const VIRTUAL_SCROLL_THRESHOLD = 100;
 /** Distance from bottom (px) to show "jump to bottom" button */
 const SHOW_JUMP_BUTTON_THRESHOLD = 500;
+/** How long the view must stand still during a jump before it is checked */
+const JUMP_REST_MS = 150;
+/** A jump that has not arrived after this long is left where it is */
+const JUMP_GIVE_UP_MS = 5000;
 
 /**
  * MessageThread component
@@ -84,6 +88,7 @@ export default function MessageThread({
   const lastScrollHeight = useRef<number>(0);
   const shouldAutoScroll = useRef<boolean>(true);
   const scrollingToBottomRef = useRef<boolean>(false);
+  const jumpFrameRef = useRef<number>(0);
 
   // Determine whether to use virtual scrolling
   const useVirtualScrolling = messages.length >= VIRTUAL_SCROLL_THRESHOLD;
@@ -210,14 +215,9 @@ export default function MessageThread({
     const distanceFromBottom = scrollHeight - (scrollTop + clientHeight);
 
     // Show scroll button if more than threshold from bottom.
-    // Suppress re-showing during programmatic scroll-to-bottom to avoid flicker.
-    if (scrollingToBottomRef.current) {
-      if (distanceFromBottom < 50) {
-        scrollingToBottomRef.current = false;
-        setShowScrollButton(false);
-      }
-      return;
-    }
+    // Suppress re-showing during a jump to bottom to avoid flicker; followJump
+    // decides when the jump is over.
+    if (scrollingToBottomRef.current) return;
     const shouldShowButton = distanceFromBottom > SHOW_JUMP_BUTTON_THRESHOLD;
     setShowScrollButton(shouldShowButton);
 
@@ -251,6 +251,52 @@ export default function MessageThread({
     },
     [useVirtualScrolling, virtualizer, messages.length]
   );
+
+  const endJump = useCallback(() => {
+    cancelAnimationFrame(jumpFrameRef.current);
+    scrollingToBottomRef.current = false;
+  }, []);
+
+  useEffect(() => endJump, [endJump]);
+
+  // Rows are measured as they come into view, so the bottom can move down
+  // after the smooth scroll has already taken its target, leaving the view
+  // short with the button gone. Watch until it is really there, and aim again
+  // whenever it comes to rest short.
+  const followJump = useCallback(() => {
+    cancelAnimationFrame(jumpFrameRef.current);
+    const startedAt = performance.now();
+    let restedAt = startedAt;
+    let lastTop = -1;
+
+    const step = () => {
+      const parent = parentRef.current;
+      if (!parent || !scrollingToBottomRef.current) return;
+
+      const now = performance.now();
+      const gap = parent.scrollHeight - parent.scrollTop - parent.clientHeight;
+
+      if (now - startedAt >= JUMP_GIVE_UP_MS) {
+        endJump();
+        setShowScrollButton(gap > SHOW_JUMP_BUTTON_THRESHOLD);
+        return;
+      }
+      if (parent.scrollTop !== lastTop) {
+        lastTop = parent.scrollTop;
+        restedAt = now;
+      } else if (now - restedAt >= JUMP_REST_MS) {
+        if (gap <= 1) {
+          endJump();
+          return;
+        }
+        parent.scrollTop = parent.scrollHeight;
+        restedAt = now;
+      }
+      jumpFrameRef.current = requestAnimationFrame(step);
+    };
+
+    jumpFrameRef.current = requestAnimationFrame(step);
+  }, [endJump]);
 
   // Get virtual items for rendering
   const virtualItems = useVirtualScrolling
@@ -347,6 +393,11 @@ export default function MessageThread({
         <div
           ref={parentRef}
           onScroll={handleScroll}
+          // The user takes over: stop steering the view to the bottom
+          onWheel={endJump}
+          onTouchStart={endJump}
+          onPointerDown={endJump}
+          onKeyDown={endJump}
           className="absolute inset-0 overflow-y-auto"
           data-testid="message-thread"
           style={{ overscrollBehavior: 'contain' }}
@@ -373,6 +424,7 @@ export default function MessageThread({
               scrollingToBottomRef.current = true;
               setShowScrollButton(false);
               scrollToBottom(true);
+              followJump();
             }}
             className="btn btn-circle btn-primary absolute right-4 bottom-4 z-10 min-h-11 min-w-11 shadow-lg"
             aria-label="Jump to bottom"
