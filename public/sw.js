@@ -69,6 +69,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Only this site's own files. Replies from other origins (the database,
+  // sign-in, file storage) must always be live: a saved copy would go stale
+  // and could be shown to the next account on this browser.
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
   // Skip chrome extension requests and dev server hot reload
   if (
     url.protocol === 'chrome-extension:' ||
