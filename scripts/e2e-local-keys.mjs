@@ -48,8 +48,11 @@ function signJwt(role) {
 const anonKey = signJwt('anon');
 const serviceKey = signJwt('service_role');
 
-// Ports match docker-compose.yml's SUPABASE_API_PORT / SUPABASE_DB_PORT.
-const apiPort = process.env.SUPABASE_API_PORT || '54321';
+// Values for docker-compose.yml's SUPABASE_API_PORT / SUPABASE_DB_PORT. Both
+// sit below 32768 on purpose: Linux picks outgoing-connection ports from
+// 32768-60999, so a fixed port in that range can already be taken when Docker
+// tries to publish it, and the job dies before any test runs (issue 158).
+const apiPort = process.env.SUPABASE_API_PORT || '15421';
 
 const vars = {
   SUPABASE_LOCAL_JWT_SECRET: jwtSecret,
@@ -63,7 +66,7 @@ const vars = {
     .update(`e2e-local-realtime-${runId}`)
     .digest('hex'),
   SUPABASE_API_PORT: apiPort,
-  SUPABASE_DB_PORT: process.env.SUPABASE_DB_PORT || '54322',
+  SUPABASE_DB_PORT: process.env.SUPABASE_DB_PORT || '15422',
   API_EXTERNAL_URL: `http://localhost:${apiPort}`,
   GOTRUE_SITE_URL: 'http://localhost:3000',
   // What the built site and the tests use to reach the stack.

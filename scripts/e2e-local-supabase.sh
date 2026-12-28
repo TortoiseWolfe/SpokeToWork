@@ -24,7 +24,7 @@ PROJECT="${E2E_COMPOSE_PROJECT:-e2e}"
 : "${SUPABASE_LOCAL_SERVICE_KEY:?run scripts/e2e-local-keys.mjs first}"
 : "${SUPABASE_LOCAL_JWT_SECRET:?run scripts/e2e-local-keys.mjs first}"
 : "${SUPABASE_LOCAL_DB_PASSWORD:?run scripts/e2e-local-keys.mjs first}"
-API_PORT="${SUPABASE_API_PORT:-54321}"
+API_PORT="${SUPABASE_API_PORT:-15421}"
 SERVICES="supabase-db supabase-init supabase-auth supabase-rest supabase-meta supabase-realtime supabase-kong"
 # Storage is started separately in step 3, before the schema is built (its own
 # first migration drops and recreates storage.foldername(), which the policies
