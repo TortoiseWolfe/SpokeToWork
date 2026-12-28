@@ -107,11 +107,7 @@ test.describe('Homepage Navigation', () => {
   test('Storybook link opens in new tab', async ({ page, context }) => {
     // Find the View Storybook link
     const storybookLink = page.locator('a:has-text("View Storybook")');
-    if ((await storybookLink.count()) === 0) {
-      // No Storybook link on this page - skip test
-      test.skip();
-      return;
-    }
+    await expect(storybookLink).toBeVisible();
 
     // Listen for new page/tab
     const [newPage] = await Promise.all([

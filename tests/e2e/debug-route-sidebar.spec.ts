@@ -1,14 +1,12 @@
 import { expect } from '@playwright/test';
 import { test } from './fixtures/test';
 
-// Only run on chromium desktop - sidebar requires lg: breakpoint (1024px+)
+// Desktop only - sidebar requires lg: breakpoint (1024px+)
 test.describe('Debug Route Sidebar', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('show companies on route', async ({ page, browserName }) => {
+  test('show companies on route', async ({ page }) => {
     test.setTimeout(120_000); // Sign-in + navigation + screenshots need more than 30s default
-    // Skip non-chromium browsers for faster debugging
-    test.skip(browserName !== 'chromium', 'Only run on chromium for debugging');
 
     // Capture console messages
     const consoleLogs: string[] = [];

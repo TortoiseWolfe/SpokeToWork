@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { getAssetUrl } from '@/config/project.config';
 
 export interface CTAFooterProps {
   className?: string;
@@ -36,6 +37,14 @@ export default function CTAFooter({ className = '' }: CTAFooterProps) {
             Hire &amp; Schedule
           </Link>
         </div>
+        <a
+          href={getAssetUrl('/storybook/')}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="link link-hover mt-4 inline-flex min-h-11 min-w-11 items-center justify-center"
+        >
+          View Storybook
+        </a>
       </div>
     </section>
   );
