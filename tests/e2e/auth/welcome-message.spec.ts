@@ -98,16 +98,8 @@ test.describe('Welcome Message Flow', () => {
     console.log(`Reset test user ${testUserId} state`);
   });
 
-  test('Sign-in triggers welcome message from admin', async ({
-    page,
-    browserName,
-  }) => {
+  test('Sign-in triggers welcome message from admin', async ({ page }) => {
     test.setTimeout(120_000); // Key generation + welcome message chain can take 45s+
-    // hash-wasm Argon2id requires SharedArrayBuffer; Firefox blocks it without COOP/COEP headers
-    test.skip(
-      browserName === 'firefox',
-      'SharedArrayBuffer unavailable on Firefox without COOP/COEP headers'
-    );
     // Capture console logs from the browser
     const consoleLogs: string[] = [];
     page.on('console', (msg) => {

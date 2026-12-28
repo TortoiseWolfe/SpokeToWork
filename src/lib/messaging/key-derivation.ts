@@ -245,7 +245,7 @@ export class KeyDerivationService {
 
       // Try PKCS#8 import first (works in most browsers)
       try {
-        return await crypto.subtle.importKey(
+        const key = await crypto.subtle.importKey(
           'pkcs8',
           pkcs8Buffer,
           {
@@ -255,9 +255,13 @@ export class KeyDerivationService {
           true,
           ['deriveKey', 'deriveBits']
         );
+        // Firefox accepts this import but then cannot export the key, because
+        // the public point is missing. Find that out here so the fallback runs.
+        await crypto.subtle.exportKey('jwk', key);
+        return key;
       } catch (pkcs8Error) {
-        // PKCS#8 failed, use @noble/curves to compute public key from private key
-        logger.warn('PKCS#8 import failed, using @noble/curves fallback');
+        // PKCS#8 unusable: compute the public key with @noble/curves instead
+        logger.warn('PKCS#8 key unusable, using @noble/curves fallback');
 
         // Use noble-curves to get uncompressed public key (65 bytes: 0x04 + x + y)
         const publicKeyBytes = p256.getPublicKey(privateKeyBytes, false);
