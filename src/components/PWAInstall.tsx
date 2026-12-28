@@ -31,13 +31,14 @@ export default function PWAInstall() {
 
   useEffect(() => {
     let swUpdateInterval: ReturnType<typeof setInterval> | null = null;
+    let registerOnLoad: (() => void) | null = null;
 
     // Register service worker (enabled in development for testing)
     if ('serviceWorker' in navigator) {
       // Skip in test environments
       if (process.env.NODE_ENV === 'test') return;
 
-      window.addEventListener('load', () => {
+      const register = () => {
         // Use dynamic basePath from project config
         const swPath = projectConfig.swPath;
 
@@ -72,7 +73,17 @@ export default function PWAInstall() {
             logger.error('Service Worker registration failed', { error });
           }
         );
-      });
+      };
+
+      // This effect can run after the page's load event has already fired
+      // (a fast page, or a slow hydration), and then a load listener would
+      // never be called and the app would have no offline support.
+      if (document.readyState === 'complete') {
+        register();
+      } else {
+        registerOnLoad = register;
+        window.addEventListener('load', registerOnLoad);
+      }
     } else {
       logger.debug('Service Worker not supported in this browser');
     }
@@ -113,6 +124,7 @@ export default function PWAInstall() {
         handleBeforeInstallPrompt
       );
       window.removeEventListener('appinstalled', handleAppInstalled);
+      if (registerOnLoad) window.removeEventListener('load', registerOnLoad);
       if (swUpdateInterval) clearInterval(swUpdateInterval);
     };
   }, [trackPWAEvent]);
@@ -206,7 +218,10 @@ export default function PWAInstall() {
   // Minimized CTA button
   if (isMinimized && !isInstalled) {
     return (
-      <div className="fixed top-20 right-4 z-50">
+      <div
+        className="fixed top-20 right-4 z-50"
+        data-testid="pwa-install-prompt"
+      >
         <button
           onClick={handleExpand}
           className="btn btn-circle btn-info btn-sm min-h-11 min-w-11 shadow-lg transition-all hover:scale-110"
@@ -233,7 +248,10 @@ export default function PWAInstall() {
 
   // Compact pill UI
   return (
-    <div className="animate-fade-in fixed top-20 right-4 z-50">
+    <div
+      className="animate-fade-in fixed top-20 right-4 z-50"
+      data-testid="pwa-install-prompt"
+    >
       <div className="bg-base-100/95 border-base-300 flex items-center gap-2 rounded-full border px-3 py-2 shadow-lg backdrop-blur-sm">
         <svg
           xmlns="http://www.w3.org/2000/svg"

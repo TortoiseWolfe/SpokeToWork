@@ -151,6 +151,7 @@ export default function RootLayout({
                 <Footer />
                 <CookieConsent />
                 <ConsentModal />
+                <PWAInstall />
               </AccessibilityProvider>
             </ActiveRouteProvider>
           </AuthProvider>

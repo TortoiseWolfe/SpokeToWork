@@ -73,6 +73,10 @@ export default defineConfig({
     navigationTimeout: 30000,
     /* Emulate mobile device capabilities */
     isMobile: false,
+    /* The app's offline worker stays off except in the installation spec. In
+     * WebKit a page it controls cannot have its requests intercepted, so a
+     * test's faked request (a failing account deletion) really ran. */
+    serviceWorkers: 'block',
     /* Context options */
     contextOptions: {
       ignoreHTTPSErrors: true,

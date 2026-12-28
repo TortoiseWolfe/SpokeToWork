@@ -1,3 +1,5 @@
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
 import { test } from '../fixtures/test';
 
@@ -10,7 +12,38 @@ async function getManifestPath(
   return href || '/manifest.json';
 }
 
+// A relay in front of the site that can be shut off, so "offline" is a server
+// that really cannot be reached. The browsers' simulated offline mode makes
+// WebKit fail a reload that the worker should answer.
+async function startRelay(target: string) {
+  const server = createServer((req, res) => {
+    const upstream = httpRequest(
+      new URL(req.url!, target),
+      { method: req.method, headers: req.headers },
+      (reply) => {
+        res.writeHead(reply.statusCode!, reply.headers);
+        reply.pipe(res);
+      }
+    );
+    upstream.on('error', () => res.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise<void>((done) => server.listen(0, 'localhost', done));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://localhost:${port}`,
+    stop: () =>
+      new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      }),
+  };
+}
+
 test.describe('PWA Installation', () => {
+  // The one spec that wants the offline worker (the config turns it off)
+  test.use({ serviceWorkers: 'allow' });
+
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
@@ -41,9 +74,7 @@ test.describe('PWA Installation', () => {
       return false;
     });
 
-    // In dev environment, service worker may not register - that's OK
-    // Just verify it either registers or doesn't error
-    expect(swRegistered === true || swRegistered === false).toBe(true);
+    expect(swRegistered).toBe(true);
   });
 
   test('manifest file is linked correctly', async ({ page }) => {
@@ -69,15 +100,47 @@ test.describe('PWA Installation', () => {
   });
 
   test('PWA install prompt component is present', async ({ page }) => {
-    // Check for PWA install component - skip if not present (optional feature)
+    // The component renders only once the browser offers installation, which
+    // headless browsers never do, so send that offer ourselves. It is sent
+    // again until the page has hydrated and is listening.
     const installPrompt = page.locator('[data-testid="pwa-install-prompt"]');
-    const exists = (await installPrompt.count()) > 0;
+    await expect(async () => {
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('beforeinstallprompt'));
+      });
+      await expect(installPrompt).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 15000 });
+  });
 
-    // PWA install prompt is optional - just log if missing
-    if (!exists) {
-      test.skip();
-    }
-    expect(exists).toBe(true);
+  test('the worker keeps no replies from other origins', async ({ page }) => {
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+
+    // A successful reply from the database service, which has its own origin.
+    const status = await page.evaluate(
+      async ([url, apikey]) =>
+        (await fetch(url, { headers: { apikey } })).status,
+      [
+        `${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      ]
+    );
+    expect(status).toBe(200);
+    await page.waitForTimeout(2000); // the worker saves after it replies
+
+    const saved = await page.evaluate(async () => {
+      const origins: string[] = [];
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const request of await cache.keys()) {
+          origins.push(new URL(request.url).origin);
+        }
+      }
+      return origins;
+    });
+    expect(saved.length).toBeGreaterThan(0);
+    expect([...new Set(saved)]).toEqual([new URL(page.url()).origin]);
   });
 
   test('manifest contains required PWA fields', async ({ page }) => {
@@ -107,10 +170,11 @@ test.describe('PWA Installation', () => {
 
   test('app works offline after service worker activation', async ({
     page,
-    context,
+    baseURL,
   }) => {
+    const relay = await startRelay(baseURL!);
     // First visit to register service worker
-    await page.goto('/');
+    await page.goto(relay.url);
 
     // Check if service worker is supported and active
     const swActive = await page.evaluate(async () => {
@@ -119,10 +183,10 @@ test.describe('PWA Installation', () => {
       }
 
       try {
-        // Wait up to 3 seconds for service worker to be ready
+        // The worker has to install (and cache the page) before it is ready
         const registrationPromise = navigator.serviceWorker.ready;
         const timeoutPromise = new Promise((resolve) =>
-          setTimeout(() => resolve(null), 3000)
+          setTimeout(() => resolve(null), 15000)
         );
         const registration = await Promise.race([
           registrationPromise,
@@ -134,23 +198,16 @@ test.describe('PWA Installation', () => {
       }
     });
 
-    // Skip test if service worker isn't active (dev environment)
-    if (!swActive) {
-      test.skip();
-      return;
-    }
+    expect(swActive).toBe(true);
 
     // Go offline
-    await context.setOffline(true);
+    await relay.stop();
 
     // Try to navigate while offline
     await page.reload();
 
     // Page should still load (from cache)
     await expect(page.locator('h1').first()).toBeVisible();
-
-    // Go back online
-    await context.setOffline(false);
   });
 
   test('install button shows on supported browsers', async ({ page }) => {
