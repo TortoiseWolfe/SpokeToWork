@@ -161,8 +161,11 @@ async function setupAdminUser(): Promise<boolean> {
           id: ADMIN_USER.id, // Fixed UUID for consistent welcome message sender
           email: ADMIN_USER.email,
           // Welcome messages need no login. The admin E2E specs do sign in:
-          // CI passes a per-job random TEST_USER_ADMIN_PASSWORD.
-          password: adminPasswordFromEnv ?? 'AdminPassword123!',
+          // CI passes a per-job random TEST_USER_ADMIN_PASSWORD. With none
+          // given, the account gets a random one that nobody knows.
+          password:
+            adminPasswordFromEnv ??
+            crypto.randomBytes(24).toString('base64url'),
           email_confirm: true,
           user_metadata: { username: ADMIN_USER.username },
         });
