@@ -1,0 +1,5 @@
+# False alarm, reviewed by the hub on 27 December 2026. The "Generate admin
+# password" step in e2e.yml makes a random value while the job runs, masks it in
+# the log, and drops it with the job. No password is written in the file.
+# The same line text appears in the three browser jobs; this entry covers it.
+.github/workflows/e2e.yml:secret-check:84f348430a787c0e

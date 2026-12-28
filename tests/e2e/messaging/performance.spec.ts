@@ -544,7 +544,9 @@ test.describe('Virtual Scrolling Performance', () => {
         if (!el) return false;
         return el.scrollHeight - (el.scrollTop + el.clientHeight) < 50;
       },
-      { timeout: 30000 }
+      // The second argument is handed to the function; options come third
+      undefined,
+      { timeout: 10000 }
     );
     await expect(jumpButton).not.toBeVisible({ timeout: 5000 });
   });
@@ -585,6 +587,45 @@ test.describe('Virtual Scrolling Performance', () => {
       }
     }
     expect(newHeight).toBeGreaterThan(initialHeight);
+  });
+
+  test('Older messages load while a background refresh is in flight', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await openConversation(page);
+
+    // Hold the next background refresh (the newest page: no cursor filter)
+    // so the scroll to the top is certain to land while it is in flight.
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    await page.route(/rest\/v1\/messages\?/, async (route) => {
+      const url = route.request().url();
+      const isRefresh =
+        route.request().method() === 'GET' &&
+        url.includes('limit=') &&
+        !url.includes('sequence_number=lt.');
+      if (isRefresh) {
+        held = true;
+        await released;
+      }
+      await route.continue();
+    });
+
+    // The page refreshes on realtime events and every 10 s when they are quiet.
+    await expect.poll(() => held, { timeout: 45_000 }).toBe(true);
+
+    const olderRequest = page.waitForRequest(/sequence_number=lt\./, {
+      timeout: 15_000,
+    });
+    await scrollToTopAndWait(page);
+    await olderRequest;
+
+    release();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('Jump to bottom button with smooth scroll', async ({ page }) => {
