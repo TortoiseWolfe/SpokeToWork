@@ -140,11 +140,6 @@ async function getRouteLineColor(
 }
 
 test.describe('Route polyline theming', () => {
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Firefox headless: MapLibre requires GPU'
-  );
-
   test.beforeEach(async ({ page }) => {
     await page.goto('/companies');
     await dismissBanner(page);

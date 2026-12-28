@@ -16,11 +16,6 @@ async function dismissBanner(page: Page) {
 }
 
 test.describe('SplitWorkspaceLayout — desktop', () => {
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Firefox headless: MapLibre requires GPU'
-  );
-
   test.beforeEach(async ({ page }) => {
     await page.goto('/companies');
     await dismissBanner(page);
@@ -77,11 +72,6 @@ test.describe('SplitWorkspaceLayout — desktop', () => {
 });
 
 test.describe('SplitWorkspaceLayout — mobile', () => {
-  test.skip(
-    ({ browserName }) => browserName === 'firefox',
-    'Firefox headless: MapLibre requires GPU'
-  );
-
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/companies');
